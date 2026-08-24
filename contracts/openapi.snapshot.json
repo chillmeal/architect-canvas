@@ -229,6 +229,192 @@
         "title": "AuditRetryRequest",
         "type": "object"
       },
+      "AutomatedSystemCreateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "AutomatedSystemCreateRequest",
+        "type": "object"
+      },
+      "AutomatedSystemResponse": {
+        "properties": {
+          "automated_system_id": {
+            "title": "Automated System Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "automated_system_id",
+          "name",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AutomatedSystemResponse",
+        "type": "object"
+      },
+      "FunctionalSubsystemCreateRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "repository_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository Path"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "title": "Settings",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "FunctionalSubsystemCreateRequest",
+        "type": "object"
+      },
+      "FunctionalSubsystemPatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "repository_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository Path"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settings"
+          }
+        },
+        "title": "FunctionalSubsystemPatchRequest",
+        "type": "object"
+      },
+      "FunctionalSubsystemResponse": {
+        "properties": {
+          "automated_system_id": {
+            "title": "Automated System Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "functional_subsystem_id": {
+            "title": "Functional Subsystem Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "repository_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository Name"
+          },
+          "repository_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository Path"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "title": "Settings",
+            "type": "object"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "functional_subsystem_id",
+          "automated_system_id",
+          "name",
+          "repository_path",
+          "repository_name",
+          "settings",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "FunctionalSubsystemResponse",
+        "type": "object"
+      },
       "GraphEdgeDetailResponse": {
         "properties": {
           "confidence": {
@@ -1561,6 +1747,400 @@
         "summary": "Retry Audit",
         "tags": [
           "audits"
+        ]
+      }
+    },
+    "/api/v1/automated-systems": {
+      "get": {
+        "operationId": "list_automated_systems_api_v1_automated_systems_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AutomatedSystemResponse"
+                  },
+                  "title": "Response List Automated Systems Api V1 Automated Systems Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Automated Systems",
+        "tags": [
+          "architecture-scopes"
+        ]
+      },
+      "post": {
+        "operationId": "create_automated_system_api_v1_automated_systems_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomatedSystemCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomatedSystemResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Automated System",
+        "tags": [
+          "architecture-scopes"
+        ]
+      }
+    },
+    "/api/v1/automated-systems/{system_id}": {
+      "delete": {
+        "operationId": "delete_automated_system_api_v1_automated_systems__system_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "system_id",
+            "required": true,
+            "schema": {
+              "title": "System Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Automated System",
+        "tags": [
+          "architecture-scopes"
+        ]
+      },
+      "get": {
+        "operationId": "get_automated_system_api_v1_automated_systems__system_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "system_id",
+            "required": true,
+            "schema": {
+              "title": "System Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomatedSystemResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Automated System",
+        "tags": [
+          "architecture-scopes"
+        ]
+      }
+    },
+    "/api/v1/automated-systems/{system_id}/functional-subsystems": {
+      "get": {
+        "operationId": "list_functional_subsystems_api_v1_automated_systems__system_id__functional_subsystems_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "system_id",
+            "required": true,
+            "schema": {
+              "title": "System Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FunctionalSubsystemResponse"
+                  },
+                  "title": "Response List Functional Subsystems Api V1 Automated Systems  System Id  Functional Subsystems Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Functional Subsystems",
+        "tags": [
+          "architecture-scopes"
+        ]
+      },
+      "post": {
+        "operationId": "create_functional_subsystem_api_v1_automated_systems__system_id__functional_subsystems_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "system_id",
+            "required": true,
+            "schema": {
+              "title": "System Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FunctionalSubsystemCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FunctionalSubsystemResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Functional Subsystem",
+        "tags": [
+          "architecture-scopes"
+        ]
+      }
+    },
+    "/api/v1/functional-subsystems/{fp_id}": {
+      "delete": {
+        "operationId": "delete_functional_subsystem_api_v1_functional_subsystems__fp_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fp_id",
+            "required": true,
+            "schema": {
+              "title": "Fp Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Functional Subsystem",
+        "tags": [
+          "architecture-scopes"
+        ]
+      },
+      "get": {
+        "operationId": "get_functional_subsystem_api_v1_functional_subsystems__fp_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fp_id",
+            "required": true,
+            "schema": {
+              "title": "Fp Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FunctionalSubsystemResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Functional Subsystem",
+        "tags": [
+          "architecture-scopes"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_functional_subsystem_api_v1_functional_subsystems__fp_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fp_id",
+            "required": true,
+            "schema": {
+              "title": "Fp Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FunctionalSubsystemPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FunctionalSubsystemResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Functional Subsystem",
+        "tags": [
+          "architecture-scopes"
         ]
       }
     },

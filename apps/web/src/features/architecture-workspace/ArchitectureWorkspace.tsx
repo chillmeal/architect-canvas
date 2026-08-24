@@ -12,7 +12,6 @@ import {
 
 import type {
   AuditResponse,
-  GraphNodeProjectionResponse,
   GraphProjectionResponse,
   ProjectResponse
 } from "../../api/client";
@@ -29,12 +28,8 @@ import {
   type PortSide
 } from "./connectionRouting";
 import {
-  addManualNodeToProjection,
   buildArchitectureView,
-  createManualNodeProjection,
   nodeTypeLabel,
-  removeNodeSubtreeFromProjection,
-  slugify,
   type ArchitectureScope,
   type ArchitectureViewModel,
   type HierarchyLine,
@@ -45,7 +40,8 @@ import {
   type VisualSubmodule,
   type VisualSystem
 } from "./model";
-import { referenceGraphProjection } from "./referenceProjection";
+import { emptyGraphProjection } from "./emptyProjection";
+import { buildDomainScopeProjection, functionalSubsystemToProject } from "./domainProjection";
 
 type Props = {
   backend: ArchitectureBackend;
@@ -95,13 +91,14 @@ const AUDIT_STEPS = [
 export function ArchitectureWorkspace({ backend }: Props) {
   const [theme, setTheme] = useState<ThemeName>(() => readTheme());
   const [layout, setLayout] = useState<LayoutMode>(() => readLayout());
-  const [projection, setProjection] = useState<GraphProjectionResponse>(referenceGraphProjection);
-  const [dataMode, setDataMode] = useState<DataMode>("reference");
+  const [projection, setProjection] = useState<GraphProjectionResponse>(emptyGraphProjection);
+  const [scopeProjection, setScopeProjection] = useState<GraphProjectionResponse>(emptyGraphProjection);
+  const [dataMode, setDataMode] = useState<DataMode>("draft");
   const [projects, setProjects] = useState<ProjectResponse[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [currentAudit, setCurrentAudit] = useState<AuditResponse | null>(null);
   const [runningAuditId, setRunningAuditId] = useState<string | null>(null);
-  const [revisionId, setRevisionId] = useState<string | null>(null);
+  const [revisionId] = useState<string | null>(null);
   const [activeScopeId, setActiveScopeId] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [auditPanel, setAuditPanel] = useState<AuditPanel>("setup");
@@ -113,7 +110,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
   const [connectionRoutes, setConnectionRoutes] = useState<Record<string, ConnectionRoute>>({});
   const [miniShapes, setMiniShapes] = useState<MiniShape[]>([]);
   const [miniViewport, setMiniViewport] = useState<MiniViewport | null>(null);
-  const [apiMessage, setApiMessage] = useState("Локальный шаблон graph projection");
+  const [apiMessage, setApiMessage] = useState("Backend domain загружается");
 
   const scopePickerRef = useRef<HTMLDivElement | null>(null);
   const auditControlRef = useRef<HTMLDivElement | null>(null);
@@ -130,20 +127,16 @@ export function ArchitectureWorkspace({ backend }: Props) {
     null
   );
   const minimapDragRef = useRef<{ offsetX: number; offsetY: number } | null>(null);
-  const manualCounterRef = useRef(0);
 
   const view = useMemo(() => buildArchitectureView(projection), [projection]);
+  const scopeView = useMemo(() => buildArchitectureView(scopeProjection), [scopeProjection]);
   const activeScope = useMemo(
-    () => view.scopes.find((scope) => scope.id === activeScopeId) ?? view.scopes[0] ?? null,
-    [activeScopeId, view.scopes]
+    () => scopeView.scopes.find((scope) => scope.id === activeScopeId) ?? scopeView.scopes[0] ?? null,
+    [activeScopeId, scopeView.scopes]
   );
-  const activeSystem = useMemo(
-    () =>
-      activeScope
-        ? view.systems.find((system) => system.id === activeScope.systemId) ?? view.systems[0] ?? null
-        : view.systems[0] ?? null,
-    [activeScope, view.systems]
-  );
+  // Domain navigation and graph rendering are intentionally separate. The selected FP
+  // chooses the audit; the published graph remains the renderer's only source of nodes/edges.
+  const activeSystem = view.systems[0] ?? null;
   const selectedProject = useMemo(
     () => projects.find((project) => project.project_id === selectedProjectId) ?? null,
     [projects, selectedProjectId]
@@ -157,13 +150,13 @@ export function ArchitectureWorkspace({ backend }: Props) {
     : dataMode === "backend"
       ? "Graph projection загружен"
       : "Нужен backend project для аудита";
-  const canStartAudit = Boolean(selectedProjectId) || dataMode !== "backend";
-  const canDeleteActiveScope = Boolean(activeScope && !activeScope.nodeId.startsWith("view-"));
+  const canStartAudit = Boolean(selectedProjectId && selectedProject && selectedProject.repository_name !== "Репозиторий не выбран");
+  const canDeleteActiveScope = Boolean(activeScope);
   const deleteDescriptor = activeScope
     ? `${activeScope.kind === "system" ? "АС" : "ФП"} · ${activeScope.label}`
     : "область";
   const pendingDeleteScope = pendingDeleteScopeId
-    ? view.scopes.find((scope) => scope.id === pendingDeleteScopeId) ?? null
+    ? scopeView.scopes.find((scope) => scope.id === pendingDeleteScopeId) ?? null
     : null;
 
   useEffect(() => {
@@ -374,7 +367,9 @@ export function ArchitectureWorkspace({ backend }: Props) {
         null;
       setCurrentAudit(latestAudit);
       if (!latestAudit) {
-        setApiMessage("Backend project загружен · audit history пустая");
+        setProjection(emptyGraphProjection);
+        setDataMode("draft");
+        setApiMessage("ФП загружена · история аудитов пустая");
         return;
       }
       await loadGraphForAudit(latestAudit.audit_id, revisionId, signal);
@@ -382,201 +377,259 @@ export function ArchitectureWorkspace({ backend }: Props) {
     [backend, loadGraphForAudit, revisionId]
   );
 
+  const refreshDomainState = useCallback(
+    async (signal?: AbortSignal) => {
+      const systems = await backend.listAutomatedSystems({ signal });
+      const groups = await Promise.all(
+        systems.map((system) => backend.listFunctionalSubsystems(system.automated_system_id, { signal }))
+      );
+      const fps = groups.flat();
+      setScopeProjection(buildDomainScopeProjection(systems, fps));
+      setProjects(fps.map(functionalSubsystemToProject));
+      return { systems, fps };
+    },
+    [backend]
+  );
+
   const loadBackendState = useCallback(
     async (signal?: AbortSignal) => {
       try {
         await backend.health({ signal });
-        const loadedProjects = await backend.listProjects({ signal });
-        setProjects(loadedProjects);
-        if (!loadedProjects.length) {
-          setApiMessage("Backend доступен · проектов нет");
+
+        const { systems, fps } = await refreshDomainState(signal);
+
+        if (!systems.length) {
+          setProjection(emptyGraphProjection);
+          setSelectedProjectId(null);
+          setActiveScopeId(null);
+          setApiMessage("Backend доступен · архитектур пока нет");
           return;
         }
-        const project = loadedProjects[loadedProjects.length - 1];
-        setSelectedProjectId(project.project_id);
-        await loadLatestProjectGraph(project.project_id, signal);
-      } catch (error) {
-        if (signal?.aborted) return;
-        setApiMessage(`Backend недоступен · ${describeArchitectureBackendError(error)}`);
-        setDataMode("reference");
-      }
-    },
-    [backend, loadLatestProjectGraph]
-  );
 
-  useEffect(() => {
-    const controller = new AbortController();
-    void loadBackendState(controller.signal);
-    return () => controller.abort();
-  }, [loadBackendState]);
+        const project = fps[fps.length - 1] ?? null;
 
-  useEffect(() => {
-    if (!runningAuditId) return undefined;
-    let cancelled = false;
+        if (project) {
+          setSelectedProjectId(project.functional_subsystem_id);
+          setActiveScopeId(`scope:${project.functional_subsystem_id}`);
 
-    const refreshAudit = async () => {
-      try {
-        const audit = await backend.getAudit(runningAuditId);
-        if (cancelled) return;
-        setCurrentAudit(audit);
-        if (TERMINAL_AUDIT_STATUSES.has(audit.status)) {
-          setRunningAuditId(null);
-          if (audit.status === "COMPLETED" || audit.status === "COMPLETED_WITH_WARNINGS") {
-            await loadGraphForAudit(audit.audit_id, revisionId);
-          } else {
-            setApiMessage(auditFailureMessage(audit));
+          try {
+            await loadLatestProjectGraph(project.functional_subsystem_id, signal);
+          } catch (error) {
+            if (signal?.aborted) return;
+
+            // Доменная структура уже успешно загружена.
+            // Ошибка истории/графа не должна удалять АС и ФП из интерфейса.
+              setProjection(emptyGraphProjection);
+              setDataMode("draft");
+              setCurrentAudit(null);
+              setApiMessage(
+                `ФП загружена · граф пока недоступен: ${describeArchitectureBackendError(error)}`
+              );
+            }
+
+            return;
           }
+
+          const system = systems[systems.length - 1];
+
+          setSelectedProjectId(null);
+          setActiveScopeId(`scope:${system.automated_system_id}`);
+          setProjection(emptyGraphProjection);
+          setDataMode("draft");
+          setCurrentAudit(null);
+          setApiMessage("АС загружена · добавьте ФП");
+        } catch (error) {
+          if (signal?.aborted) return;
+
+          // Сюда попадаем только если не смогли загрузить сам backend/domain state.
+          setApiMessage(
+            `Backend недоступен · ${describeArchitectureBackendError(error)}`
+          );
+          setProjection(emptyGraphProjection);
+          setScopeProjection(emptyGraphProjection);
+          setProjects([]);
+          setSelectedProjectId(null);
+          setActiveScopeId(null);
+          setCurrentAudit(null);
+          setDataMode("draft");
         }
-      } catch (error) {
-        if (cancelled) return;
-        setRunningAuditId(null);
-        setApiMessage(`Не удалось обновить аудит: ${describeArchitectureBackendError(error)}`);
-      }
-    };
+      },
+      [backend, loadLatestProjectGraph, refreshDomainState]
+    );
 
-    void refreshAudit();
-    const timer = window.setInterval(() => void refreshAudit(), 700);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [backend, loadGraphForAudit, revisionId, runningAuditId]);
+    useEffect(() => {
+      const controller = new AbortController();
+      void loadBackendState(controller.signal);
+      return () => controller.abort();
+    }, [loadBackendState]);
 
-  const connectRepository = useCallback(async (): Promise<ProjectResponse | null> => {
-    const repositoryPath = window.prompt("Укажите абсолютный путь к локальному репозиторию", "");
-    if (!repositoryPath?.trim()) return null;
-    const projectName = activeScope?.kind === "system" ? activeScope.label : activeSystem?.label ?? "Architecture";
+    useEffect(() => {
+      if (!runningAuditId) return undefined;
+      let cancelled = false;
 
-    try {
-      setApiMessage("Проверяю репозиторий через backend");
-      const project = await backend.createProject({
-        name: projectName,
-        repository_path: repositoryPath.trim(),
-        settings: {}
-      });
-      setProjects((current) => [project, ...current.filter((item) => item.project_id !== project.project_id)]);
-      setSelectedProjectId(project.project_id);
-      setApiMessage(`Репозиторий подключён · ${project.repository_name}`);
-      return project;
-    } catch (error) {
-      setApiMessage(`Репозиторий не подключён: ${describeArchitectureBackendError(error)}`);
+      const refreshAudit = async () => {
+        try {
+          const audit = await backend.getAudit(runningAuditId);
+          if (cancelled) return;
+          setCurrentAudit(audit);
+          if (TERMINAL_AUDIT_STATUSES.has(audit.status)) {
+            setRunningAuditId(null);
+            if (audit.status === "COMPLETED" || audit.status === "COMPLETED_WITH_WARNINGS") {
+              await loadGraphForAudit(audit.audit_id, revisionId);
+            } else {
+              setApiMessage(auditFailureMessage(audit));
+            }
+          }
+        } catch (error) {
+          if (cancelled) return;
+          setRunningAuditId(null);
+          setApiMessage(`Не удалось обновить аудит: ${describeArchitectureBackendError(error)}`);
+        }
+      };
+
+      void refreshAudit();
+      const timer = window.setInterval(() => void refreshAudit(), 700);
+      return () => {
+        cancelled = true;
+        window.clearInterval(timer);
+      };
+    }, [backend, loadGraphForAudit, revisionId, runningAuditId]);
+
+    const connectRepository = useCallback(async (): Promise<ProjectResponse | null> => {
+    const fpId =
+      selectedProjectId ??
+      selectedProject?.project_id ??
+      (activeScope?.kind === "functional-subsystem"
+        ? activeScope.nodeId
+        : null);
+
+    console.log("CONNECT REPOSITORY", {
+      selectedProjectId,
+      selectedProject: selectedProject?.project_id,
+      activeScope,
+      fpId
+    });
+
+    if (!fpId) {
+      setApiMessage("Сначала выберите ФП");
       return null;
     }
-  }, [activeScope, activeSystem, backend]);
 
-  const ensureDraftRevision = useCallback(async (): Promise<string | null> => {
-    if (dataMode !== "backend") return null;
-    const revision = projection.revision;
-    if (
-      revision &&
-      typeof revision === "object" &&
-      "revision_id" in revision &&
-      "status" in revision &&
-      revision.status === "DRAFT" &&
-      typeof revision.revision_id === "string"
-    ) {
-      setRevisionId(revision.revision_id);
-      return revision.revision_id;
+    try {
+      setApiMessage("Открываю выбор папки репозитория");
+
+      console.log("CALLING PICKER");
+
+      const selection = await backend.pickLocalRepositoryDirectory();
+
+      let repositoryPath = selection.repository_path;
+
+      if (!selection.supported) {
+        repositoryPath = window.prompt(
+          "Укажите абсолютный путь к локальному репозиторию",
+          ""
+        );
+      }
+
+      if (!repositoryPath?.trim()) {
+        setApiMessage("Выбор репозитория отменён");
+        return null;
+      }
+
+      setApiMessage("Проверяю репозиторий через backend");
+
+      const fp = await backend.updateFunctionalSubsystem(fpId, {
+        repository_path: repositoryPath.trim()
+      });
+
+      const project = functionalSubsystemToProject(fp);
+
+      setProjects((current) => [
+        project,
+        ...current.filter(
+          (item) => item.project_id !== project.project_id
+        )
+      ]);
+
+      setSelectedProjectId(project.project_id);
+
+      setApiMessage(
+        `Репозиторий подключён · ${project.repository_name ?? project.name}`
+      );
+
+      return project;
+    } catch (error) {
+      setApiMessage(
+        `Репозиторий не подключён: ${describeArchitectureBackendError(error)}`
+      );
+      return null;
     }
-    if (revisionId) return revisionId;
-    const created = await backend.createGraphRevision(projection.graph_id, {
-      title: "UI manual changes",
-      created_by: "web"
-    });
-    setRevisionId(created.revision_id);
-    return created.revision_id;
-  }, [backend, dataMode, projection.graph_id, projection.revision, revisionId]);
+  }, [activeScope, backend, selectedProject, selectedProjectId]);
 
   const addScope = useCallback(
     async (name: string, kind: "system" | "fp", parentSystemId: string | null) => {
-      manualCounterRef.current += 1;
-      const nodeId = `manual-${kind}-${manualCounterRef.current}-${slugify(name)}`;
-      const nodeType = kind === "system" ? "AUTOMATED_SYSTEM" : "FUNCTIONAL_SUBSYSTEM";
-      const node = createManualNodeProjection({ nodeId, nodeType, name });
-
-      if (dataMode === "backend") {
-        try {
-          const draftRevisionId = await ensureDraftRevision();
-          if (!draftRevisionId) throw new Error("Draft revision is not available");
-          await backend.createGraphOverride(draftRevisionId, {
-            operation: "ADD_NODE",
-            payload: { node: manualNodePayload(node) },
-            reason: "Created from architecture workspace",
-            created_by: "web"
-          });
-          if (parentSystemId) {
-            await backend.createGraphOverride(draftRevisionId, {
-              operation: "ADD_EDGE",
-              payload: {
-                edge_type: "CONTAINS",
-                source_node_id: parentSystemId,
-                target_node_id: node.node_id
-              },
-              reason: "Attached from architecture workspace",
-              created_by: "web"
-            });
-          }
-          await loadGraphForAudit(projection.audit_id, draftRevisionId);
-          setActiveScopeId(`scope:${node.node_id}`);
-          setApiMessage("Ручное изменение сохранено в draft revision");
-          return;
-        } catch (error) {
-          setApiMessage(`Ручное изменение не сохранено: ${describeArchitectureBackendError(error)}`);
+      try {
+        if (kind === "system") {
+          const system = await backend.createAutomatedSystem(name, idempotencyKey());
+          await refreshDomainState();
+          setActiveScopeId(`scope:${system.automated_system_id}`);
+          setSelectedProjectId(null);
+          setProjection(emptyGraphProjection);
+          setDataMode("draft");
+          setApiMessage("АС сохранена в backend");
           return;
         }
+        if (!parentSystemId) throw new Error("АС для ФП не выбрана");
+        const fp = await backend.createFunctionalSubsystem(
+          parentSystemId,
+          { name, repository_path: null, settings: {} },
+          idempotencyKey()
+        );
+        await refreshDomainState();
+        setActiveScopeId(`scope:${fp.functional_subsystem_id}`);
+        setSelectedProjectId(fp.functional_subsystem_id);
+        setProjection(emptyGraphProjection);
+        setDataMode("draft");
+        setApiMessage("ФП сохранена в backend · выберите репозиторий");
+      } catch (error) {
+        setApiMessage(`Не удалось сохранить область: ${describeArchitectureBackendError(error)}`);
       }
-
-      setProjection((current) => addManualNodeToProjection(current, node, parentSystemId));
-      setDataMode("draft");
-      setActiveScopeId(`scope:${node.node_id}`);
-      setApiMessage("Локальный draft обновлён");
     },
-    [backend, dataMode, ensureDraftRevision, loadGraphForAudit, projection.audit_id]
+    [backend, refreshDomainState]
   );
 
   const deleteScope = useCallback(async () => {
     const scope = pendingDeleteScope;
     if (!scope) return;
-    const node = view.sourceNodeById.get(scope.nodeId);
-
-    if (dataMode === "backend" && node) {
-      try {
-        const draftRevisionId = await ensureDraftRevision();
-        if (!draftRevisionId) throw new Error("Draft revision is not available");
-        if (node.origin === "MANUAL") {
-          await backend.deleteUnsavedManualNode(draftRevisionId, node.node_id);
-        } else {
-          await backend.createGraphOverride(draftRevisionId, {
-            operation: "SUPPRESS_NODE",
-            payload: suppressionPayload(node, scope),
-            reason: "Removed from architecture workspace",
-            created_by: "web"
-          });
-        }
-        await loadGraphForAudit(projection.audit_id, draftRevisionId);
-        setApiMessage("Удаление сохранено в draft revision");
-      } catch (error) {
-        setApiMessage(`Удаление не сохранено: ${describeArchitectureBackendError(error)}`);
+    try {
+      if (scope.kind === "system") {
+        await backend.deleteAutomatedSystem(scope.nodeId);
+      } else {
+        await backend.deleteFunctionalSubsystem(scope.nodeId);
       }
-    } else {
-      setProjection((current) => removeNodeSubtreeFromProjection(current, scope.nodeId));
-      setDataMode("draft");
-      setApiMessage("Локальный draft обновлён");
+      const { systems, fps } = await refreshDomainState();
+      const fallbackFp = fps[fps.length - 1] ?? null;
+      const fallbackSystem = systems[systems.length - 1] ?? null;
+      if (fallbackFp) {
+        setActiveScopeId(`scope:${fallbackFp.functional_subsystem_id}`);
+        setSelectedProjectId(fallbackFp.functional_subsystem_id);
+        await loadLatestProjectGraph(fallbackFp.functional_subsystem_id);
+      } else {
+        setActiveScopeId(fallbackSystem ? `scope:${fallbackSystem.automated_system_id}` : null);
+        setSelectedProjectId(null);
+        setProjection(emptyGraphProjection);
+        setDataMode("draft");
+      }
+      setApiMessage("Удаление сохранено в backend");
+    } catch (error) {
+      setApiMessage(`Удаление не выполнено: ${describeArchitectureBackendError(error)}`);
+    } finally {
+      setSelectedNodeId(null);
+      setSelectedEdgeId(null);
+      setPendingDeleteScopeId(null);
+      setOpenMenu(null);
     }
-
-    setSelectedNodeId(null);
-    setSelectedEdgeId(null);
-    setPendingDeleteScopeId(null);
-    setOpenMenu(null);
-  }, [
-    backend,
-    dataMode,
-    ensureDraftRevision,
-    loadGraphForAudit,
-    pendingDeleteScope,
-    projection.audit_id,
-    view.sourceNodeById
-  ]);
+  }, [backend, loadLatestProjectGraph, pendingDeleteScope, refreshDomainState]);
 
   const startAudit = useCallback(async () => {
     const project = selectedProject ?? (await connectRepository());
@@ -624,6 +677,23 @@ export function ArchitectureWorkspace({ backend }: Props) {
     setAddForm(null);
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
+    if (scope.kind === "functional-subsystem") {
+      setSelectedProjectId(scope.nodeId);
+
+      void loadLatestProjectGraph(scope.nodeId).catch((error) => {
+        setCurrentAudit(null);
+        setProjection(emptyGraphProjection);
+        setDataMode("draft");
+        setApiMessage(
+          `ФП выбрана · история аудитов пока недоступна: ${describeArchitectureBackendError(error)}`
+        );
+      });
+    } else {
+      setSelectedProjectId(null);
+      setCurrentAudit(null);
+      setProjection(emptyGraphProjection);
+      setDataMode("draft");
+    }
   };
 
   const selectNode = (nodeId: string) => {
@@ -659,18 +729,10 @@ export function ArchitectureWorkspace({ backend }: Props) {
 
   const onCanvasWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
     event.preventDefault();
-
-    // Mouse wheel zooms at the cursor. Panning stays on canvas drag so the
-    // desktop interaction is predictable. Shift + wheel remains an explicit
-    // horizontal-pan shortcut for wide diagrams.
-    if (event.shiftKey && !event.ctrlKey && !event.metaKey) {
-      event.currentTarget.scrollLeft += event.deltaX || event.deltaY;
-      requestCanvasMetricsUpdate();
-      return;
-    }
+    event.stopPropagation();
 
     setZoomLevel(
-      zoomRef.current * Math.exp(-event.deltaY * 0.0012),
+      zoomRef.current * Math.exp(-event.deltaY * 0.001),
       event.clientX,
       event.clientY
     );
@@ -789,8 +851,8 @@ export function ArchitectureWorkspace({ backend }: Props) {
           </button>
           <ScopeMenu
             addForm={addForm}
-            scopes={view.scopes}
-            systems={view.systems}
+            scopes={scopeView.scopes}
+            systems={scopeView.systems}
             activeScopeId={activeScope?.id ?? null}
             onSelectScope={selectScope}
             onShowAddSystem={() => setAddForm({ kind: "system" })}
@@ -832,7 +894,10 @@ export function ArchitectureWorkspace({ backend }: Props) {
               currentAudit={currentAudit}
               repositoryMeta={repositoryMeta}
               repositoryName={repositoryName}
-              onChooseRepository={() => void connectRepository()}
+              onChooseRepository={() => {
+                console.log("REPOSITORY CLICK");
+                void connectRepository();
+              }}
               onCollapseProgress={() => {
                 setOpenMenu(null);
                 if (auditProgress >= 100) setAuditPanel("setup");
@@ -863,7 +928,6 @@ export function ArchitectureWorkspace({ backend }: Props) {
               <MoreIcon />
             </button>
             <MoreMenu
-              activeScope={activeScope}
               canDeleteScope={canDeleteActiveScope}
               deleteDescriptor={deleteDescriptor}
               layout={layout}
@@ -1195,7 +1259,6 @@ function AuditMenu({
 }
 
 function MoreMenu({
-  activeScope,
   canDeleteScope,
   deleteDescriptor,
   layout,
@@ -1207,7 +1270,6 @@ function MoreMenu({
   onLayoutChange,
   onToggleTheme
 }: {
-  activeScope: ArchitectureScope | null;
   canDeleteScope: boolean;
   deleteDescriptor: string;
   layout: LayoutMode;
@@ -1776,30 +1838,6 @@ function getNavigationViewport(
     top,
     width: Math.max(1, canvas.clientWidth - right),
     height: Math.max(1, canvas.clientHeight - top - bottom)
-  };
-}
-
-function manualNodePayload(node: GraphNodeProjectionResponse) {
-  return {
-    node_id: node.node_id,
-    stable_key: node.stable_key,
-    node_type: node.node_type,
-    name: node.name,
-    origin: "MANUAL",
-    validation_state: "CONFIRMED",
-    confidence: 1,
-    evidence: [],
-    validation_record: null,
-    metadata: {}
-  };
-}
-
-function suppressionPayload(node: GraphNodeProjectionResponse, scope: ArchitectureScope) {
-  return {
-    node_id: node.node_id,
-    confirm_children_strategy: scope.kind === "system" || scope.kind === "functional-subsystem" ? "SUPPRESS_DESCENDANTS" : null,
-    confirm_incident_edges: true,
-    confirm_high_impact: scope.kind === "system" || node.node_type === "AUTOMATED_SYSTEM"
   };
 }
 

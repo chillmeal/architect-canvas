@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 
 from app.api.error_handlers import register_error_handlers
+from app.api.routers.architecture_scopes import router as architecture_scopes_router
 from app.api.routers.audits import router as audits_router
 from app.api.routers.graphs import router as graphs_router
 from app.api.routers.health import router as health_router
@@ -28,6 +29,7 @@ def create_app(
     app.state.logger = configure_logging(app_config)
     register_error_handlers(app)
     app.include_router(health_router, prefix="/api/v1")
+    app.include_router(architecture_scopes_router, prefix="/api/v1")
     app.include_router(projects_router, prefix="/api/v1")
     app.include_router(audits_router, prefix="/api/v1")
     app.include_router(graphs_router, prefix="/api/v1")

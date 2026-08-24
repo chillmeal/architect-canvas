@@ -6,18 +6,18 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.analysis.orchestrator import AuditOrchestrator
 from app.core.config import AppConfig
 from app.core.errors import AppError
-from app.analysis.orchestrator import AuditOrchestrator
 from app.domain.enums import AuditStageName, AuditStatus
 from app.infrastructure.db.models import AuditRecord
 from app.infrastructure.db.repositories import (
     AuditEventPage,
     AuditEventRepository,
     AuditRepository,
+    GraphSnapshotRepository,
     ProjectRepository,
     RepositoryStateRepository,
-    GraphSnapshotRepository,
 )
 from app.infrastructure.db.session import session_scope
 from app.infrastructure.llm import LlmProvider
@@ -86,6 +86,13 @@ class AuditService:
                 "Project has an active audit",
                 status_code=HTTPStatus.CONFLICT,
                 details={"audit_id": active_audits[0].audit_id},
+            )
+
+        if not project.repository_root:
+            raise AppError(
+                "REPOSITORY_NOT_CONFIGURED",
+                "Functional subsystem repository path is not configured",
+                status_code=HTTPStatus.UNPROCESSABLE_ENTITY,
             )
 
         try:
@@ -230,7 +237,7 @@ class AuditService:
             with session_scope(self._session_factory) as stage_session:
                 audits = AuditRepository(stage_session)
                 events = AuditEventRepository(stage_session)
-                audit = audits.update_status(audit_id=context.audit_id, status=status)
+                audits.update_status(audit_id=context.audit_id, status=status)
                 events.append_event(
                     audit_id=context.audit_id,
                     event_type="AUDIT_STAGE_CHANGED",
@@ -310,7 +317,7 @@ class AuditService:
                         "edge_count": len(result.assembly.snapshot.edges),
                     },
                 )
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             if context.cancellation_token.cancelled:
                 self._mark_cancelled_after_start(context.audit_id)
                 return

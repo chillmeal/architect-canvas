@@ -60,4 +60,4 @@ def test_alembic_upgrade_head_creates_version_table(tmp_path: Path) -> None:
     with engine.connect() as connection:
         version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
 
-    assert version == "0003_graph_snapshots_revisions"
+    assert version == "0004_automated_systems_fp_persistence"

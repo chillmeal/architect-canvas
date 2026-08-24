@@ -23,12 +23,28 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+class AutomatedSystemRecord(Base):
+    __tablename__ = "automated_systems"
+
+    automated_system_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(255), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
 class ProjectRecord(Base):
     __tablename__ = "projects"
 
     project_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    automated_system_id: Mapped[str | None] = mapped_column(
+        ForeignKey("automated_systems.automated_system_id")
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(255), unique=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    repository_root: Mapped[str] = mapped_column(Text, nullable=False)
+    repository_root: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_archived: Mapped[bool] = mapped_column(default=False, nullable=False)
     settings: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

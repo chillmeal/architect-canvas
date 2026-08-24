@@ -18,8 +18,8 @@ from app.api.dependencies import (
 )
 from app.core.config import AppConfig
 from app.infrastructure.db.models import AuditEventRecord, AuditRecord
-from app.infrastructure.queue.in_memory import InMemoryAuditQueue
 from app.infrastructure.llm import LlmProvider
+from app.infrastructure.queue.in_memory import InMemoryAuditQueue
 from app.services.audit_service import AuditService
 
 router = APIRouter(tags=["audits"])

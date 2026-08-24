@@ -13,6 +13,7 @@ class GraphValidationInput:
     suppressed_node_ids: frozenset[str] = frozenset()
     previous_confirmed_stable_keys: frozenset[str] = frozenset()
     max_confirmed_disappearance_ratio: float = 0.5
+    allow_implicit_functional_subsystem_root: bool = False
 
 
 @dataclass(frozen=True)
@@ -32,34 +33,68 @@ class GraphLevelValidator:
         snapshot = validation_input.snapshot
         issues: list[ValidationIssue] = []
         nodes_by_id = {node.node_id: node for node in snapshot.nodes}
+
         issues.extend(self._duplicate_nodes(snapshot.nodes))
         issues.extend(self._duplicate_edges(snapshot.edges))
         issues.extend(self._missing_edge_nodes(snapshot.edges, nodes_by_id))
-        issues.extend(self._edges_on_suppressed_nodes(snapshot.edges, validation_input.suppressed_node_ids))
+        issues.extend(
+            self._edges_on_suppressed_nodes(
+                snapshot.edges,
+                validation_input.suppressed_node_ids,
+            )
+        )
         issues.extend(self._impossible_edge_types(snapshot.edges, nodes_by_id))
         issues.extend(self._one_active_parent(snapshot.edges))
         issues.extend(self._acyclic_containment(snapshot.edges))
-        issues.extend(self._required_hierarchy(snapshot.nodes, snapshot.edges))
-        issues.extend(self._orphan_nodes(snapshot.nodes, snapshot.edges))
+
+        if not validation_input.allow_implicit_functional_subsystem_root:
+            issues.extend(
+                self._required_hierarchy(
+                    snapshot.nodes,
+                    snapshot.edges,
+                )
+            )
+            issues.extend(
+                self._orphan_nodes(
+                    snapshot.nodes,
+                    snapshot.edges,
+                )
+            )
+
         disappearance_issue = self._mass_disappearance_issue(
             snapshot.nodes,
             validation_input.previous_confirmed_stable_keys,
             validation_input.max_confirmed_disappearance_ratio,
         )
+
         if disappearance_issue is not None:
             issues.append(disappearance_issue)
-        auto_publish_allowed = not any(issue.state == ValidationState.REJECTED for issue in issues)
+
+        auto_publish_allowed = not any(
+            issue.state == ValidationState.REJECTED
+            for issue in issues
+        )
+
         if disappearance_issue is not None:
             auto_publish_allowed = False
-        return GraphValidationOutcome(issues=tuple(issues), auto_publish_allowed=auto_publish_allowed)
 
-    def _duplicate_nodes(self, nodes: tuple[GraphNode, ...]) -> list[ValidationIssue]:
+        return GraphValidationOutcome(
+            issues=tuple(issues),
+            auto_publish_allowed=auto_publish_allowed,
+        )
+
+    def _duplicate_nodes(
+        self,
+        nodes: tuple[GraphNode, ...],
+    ) -> list[ValidationIssue]:
         seen: set[str] = set()
         duplicates: set[str] = set()
+
         for node in nodes:
             if node.stable_key in seen:
                 duplicates.add(node.stable_key)
             seen.add(node.stable_key)
+
         return [
             _issue(
                 ReasonCode.DUPLICATE_NODE,
@@ -70,22 +105,44 @@ class GraphLevelValidator:
             for stable_key in sorted(duplicates)
         ]
 
-    def _duplicate_edges(self, edges: tuple[GraphEdge, ...]) -> list[ValidationIssue]:
+    def _duplicate_edges(
+        self,
+        edges: tuple[GraphEdge, ...],
+    ) -> list[ValidationIssue]:
         seen: set[tuple[str, str, EdgeType]] = set()
         duplicates: set[tuple[str, str, EdgeType]] = set()
+
         for edge in edges:
-            key = (edge.source_node_id, edge.target_node_id, edge.edge_type)
+            key = (
+                edge.source_node_id,
+                edge.target_node_id,
+                edge.edge_type,
+            )
+
             if key in seen:
                 duplicates.add(key)
+
             seen.add(key)
+
         return [
             _issue(
                 ReasonCode.DUPLICATE_EDGE,
                 ValidationState.REJECTED,
                 "Duplicate edge",
-                {"source_node_id": source, "target_node_id": target, "edge_type": edge_type.value},
+                {
+                    "source_node_id": source,
+                    "target_node_id": target,
+                    "edge_type": edge_type.value,
+                },
             )
-            for source, target, edge_type in sorted(duplicates, key=lambda item: (item[0], item[1], item[2].value))
+            for source, target, edge_type in sorted(
+                duplicates,
+                key=lambda item: (
+                    item[0],
+                    item[1],
+                    item[2].value,
+                ),
+            )
         ]
 
     def _missing_edge_nodes(
@@ -93,9 +150,13 @@ class GraphLevelValidator:
         edges: tuple[GraphEdge, ...],
         nodes_by_id: dict[str, GraphNode],
     ) -> list[ValidationIssue]:
-        issues = []
+        issues: list[ValidationIssue] = []
+
         for edge in edges:
-            if edge.source_node_id not in nodes_by_id or edge.target_node_id not in nodes_by_id:
+            if (
+                edge.source_node_id not in nodes_by_id
+                or edge.target_node_id not in nodes_by_id
+            ):
                 issues.append(
                     _issue(
                         ReasonCode.SOURCE_TARGET_MISSING,
@@ -104,6 +165,7 @@ class GraphLevelValidator:
                         {"edge_id": edge.edge_id},
                     )
                 )
+
         return issues
 
     def _edges_on_suppressed_nodes(
@@ -119,7 +181,10 @@ class GraphLevelValidator:
                 {"edge_id": edge.edge_id},
             )
             for edge in edges
-            if edge.source_node_id in suppressed_node_ids or edge.target_node_id in suppressed_node_ids
+            if (
+                edge.source_node_id in suppressed_node_ids
+                or edge.target_node_id in suppressed_node_ids
+            )
         ]
 
     def _impossible_edge_types(
@@ -127,13 +192,19 @@ class GraphLevelValidator:
         edges: tuple[GraphEdge, ...],
         nodes_by_id: dict[str, GraphNode],
     ) -> list[ValidationIssue]:
-        issues = []
+        issues: list[ValidationIssue] = []
+
         for edge in edges:
             source = nodes_by_id.get(edge.source_node_id)
             target = nodes_by_id.get(edge.target_node_id)
+
             if source is None or target is None:
                 continue
-            if edge.edge_type in {EdgeType.DATA_READ, EdgeType.DATA_WRITE} and target.node_type != NodeType.DATABASE:
+
+            if (
+                edge.edge_type in {EdgeType.DATA_READ, EdgeType.DATA_WRITE}
+                and target.node_type != NodeType.DATABASE
+            ):
                 issues.append(
                     _issue(
                         ReasonCode.INVALID_EDGE_DIRECTION,
@@ -142,7 +213,15 @@ class GraphLevelValidator:
                         {"edge_id": edge.edge_id},
                     )
                 )
-            if edge.edge_type in {EdgeType.ASYNC_PUBLISH, EdgeType.ASYNC_SUBSCRIBE} and target.node_type != NodeType.TOPIC:
+
+            if (
+                edge.edge_type
+                in {
+                    EdgeType.ASYNC_PUBLISH,
+                    EdgeType.ASYNC_SUBSCRIBE,
+                }
+                and target.node_type != NodeType.TOPIC
+            ):
                 issues.append(
                     _issue(
                         ReasonCode.INVALID_EDGE_DIRECTION,
@@ -151,30 +230,53 @@ class GraphLevelValidator:
                         {"edge_id": edge.edge_id},
                     )
                 )
+
         return issues
 
-    def _one_active_parent(self, edges: tuple[GraphEdge, ...]) -> list[ValidationIssue]:
+    def _one_active_parent(
+        self,
+        edges: tuple[GraphEdge, ...],
+    ) -> list[ValidationIssue]:
         parents_by_child: dict[str, set[str]] = {}
+
         for edge in edges:
             if edge.edge_type != EdgeType.CONTAINS:
                 continue
-            parents_by_child.setdefault(edge.target_node_id, set()).add(edge.source_node_id)
+
+            parents_by_child.setdefault(
+                edge.target_node_id,
+                set(),
+            ).add(edge.source_node_id)
+
         return [
             _issue(
                 ReasonCode.HARD_INVARIANT_VIOLATION,
                 ValidationState.REJECTED,
                 "Node has more than one active CONTAINS parent",
-                {"node_id": child_id, "parent_ids": sorted(parent_ids)},
+                {
+                    "node_id": child_id,
+                    "parent_ids": sorted(parent_ids),
+                },
             )
-            for child_id, parent_ids in sorted(parents_by_child.items())
+            for child_id, parent_ids in sorted(
+                parents_by_child.items()
+            )
             if len(parent_ids) > 1
         ]
 
-    def _acyclic_containment(self, edges: tuple[GraphEdge, ...]) -> list[ValidationIssue]:
+    def _acyclic_containment(
+        self,
+        edges: tuple[GraphEdge, ...],
+    ) -> list[ValidationIssue]:
         children_by_parent: dict[str, list[str]] = {}
+
         for edge in edges:
             if edge.edge_type == EdgeType.CONTAINS:
-                children_by_parent.setdefault(edge.source_node_id, []).append(edge.target_node_id)
+                children_by_parent.setdefault(
+                    edge.source_node_id,
+                    [],
+                ).append(edge.target_node_id)
+
         visiting: set[str] = set()
         visited: set[str] = set()
         cycle_nodes: set[str] = set()
@@ -183,18 +285,27 @@ class GraphLevelValidator:
             if node_id in visiting:
                 cycle_nodes.add(node_id)
                 return
+
             if node_id in visited:
                 return
+
             visiting.add(node_id)
-            for child_id in children_by_parent.get(node_id, ()):
+
+            for child_id in children_by_parent.get(
+                node_id,
+                (),
+            ):
                 visit(child_id)
+
             visiting.remove(node_id)
             visited.add(node_id)
 
         for node_id in children_by_parent:
             visit(node_id)
+
         if not cycle_nodes:
             return []
+
         return [
             _issue(
                 ReasonCode.CONTAINMENT_CYCLE,
@@ -211,13 +322,28 @@ class GraphLevelValidator:
     ) -> list[ValidationIssue]:
         if not nodes:
             return []
-        if any(node.node_type == NodeType.AUTOMATED_SYSTEM for node in nodes):
+
+        if any(
+            node.node_type == NodeType.AUTOMATED_SYSTEM
+            for node in nodes
+        ):
             return []
+
         roots = _root_node_ids(nodes, edges)
+
         if len(roots) == 1:
-            root = next(node for node in nodes if node.node_id in roots)
-            if root.node_type in {NodeType.FUNCTIONAL_SUBSYSTEM, NodeType.MODULE}:
+            root = next(
+                node
+                for node in nodes
+                if node.node_id in roots
+            )
+
+            if root.node_type in {
+                NodeType.FUNCTIONAL_SUBSYSTEM,
+                NodeType.MODULE,
+            }:
                 return []
+
         return [
             _issue(
                 ReasonCode.HARD_INVARIANT_VIOLATION,
@@ -233,13 +359,21 @@ class GraphLevelValidator:
         edges: tuple[GraphEdge, ...],
     ) -> list[ValidationIssue]:
         root_ids = _root_node_ids(nodes, edges)
+
         orphan_nodes = [
             node
             for node in nodes
-            if node.node_id in root_ids
-            and node.node_type
-            not in {NodeType.AUTOMATED_SYSTEM, NodeType.FUNCTIONAL_SUBSYSTEM, NodeType.MODULE}
+            if (
+                node.node_id in root_ids
+                and node.node_type
+                not in {
+                    NodeType.AUTOMATED_SYSTEM,
+                    NodeType.FUNCTIONAL_SUBSYSTEM,
+                    NodeType.MODULE,
+                }
+            )
         ]
+
         return [
             _issue(
                 ReasonCode.HARD_INVARIANT_VIOLATION,
@@ -258,22 +392,54 @@ class GraphLevelValidator:
     ) -> ValidationIssue | None:
         if not previous_confirmed_stable_keys:
             return None
-        current_stable_keys = {node.stable_key for node in nodes}
-        disappeared = previous_confirmed_stable_keys - current_stable_keys
-        ratio = len(disappeared) / len(previous_confirmed_stable_keys)
+
+        current_stable_keys = {
+            node.stable_key
+            for node in nodes
+        }
+
+        disappeared = (
+            previous_confirmed_stable_keys
+            - current_stable_keys
+        )
+
+        ratio = (
+            len(disappeared)
+            / len(previous_confirmed_stable_keys)
+        )
+
         if ratio <= max_ratio:
             return None
+
         return _issue(
             ReasonCode.REVIEW_REQUIRED,
             ValidationState.REVIEW_REQUIRED,
             "Mass disappearance of previously confirmed graph objects",
-            {"disappeared_count": len(disappeared), "previous_count": len(previous_confirmed_stable_keys), "ratio": ratio},
+            {
+                "disappeared_count": len(disappeared),
+                "previous_count": len(
+                    previous_confirmed_stable_keys
+                ),
+                "ratio": ratio,
+            },
         )
 
 
-def _root_node_ids(nodes: tuple[GraphNode, ...], edges: tuple[GraphEdge, ...]) -> set[str]:
-    node_ids = {node.node_id for node in nodes}
-    children = {edge.target_node_id for edge in edges if edge.edge_type == EdgeType.CONTAINS}
+def _root_node_ids(
+    nodes: tuple[GraphNode, ...],
+    edges: tuple[GraphEdge, ...],
+) -> set[str]:
+    node_ids = {
+        node.node_id
+        for node in nodes
+    }
+
+    children = {
+        edge.target_node_id
+        for edge in edges
+        if edge.edge_type == EdgeType.CONTAINS
+    }
+
     return node_ids - children
 
 

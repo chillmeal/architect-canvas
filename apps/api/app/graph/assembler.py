@@ -12,8 +12,15 @@ from app.contracts.graph import (
     ValidationRecord,
 )
 from app.domain.enums import EntityOrigin, ValidationState
-from app.infrastructure.db.repositories import GraphSnapshotRepository, PublishedGraphSnapshot
-from app.validation import GraphLevelValidator, GraphValidationInput, GraphValidationOutcome
+from app.infrastructure.db.repositories import (
+    GraphSnapshotRepository,
+    PublishedGraphSnapshot,
+)
+from app.validation import (
+    GraphLevelValidator,
+    GraphValidationInput,
+    GraphValidationOutcome,
+)
 
 PUBLISHABLE_STATES = frozenset(
     {
@@ -38,6 +45,7 @@ class GraphAssemblyInput:
     candidates: tuple[ValidatedCandidateFact, ...]
     issues: tuple[ValidationIssue, ...] = ()
     schema_version: str = "0.1.0"
+    allow_implicit_functional_subsystem_root: bool = False
 
 
 @dataclass(frozen=True)
@@ -61,39 +69,72 @@ class GraphAssembler:
     ) -> None:
         self._validator = validator or GraphLevelValidator()
 
-    def assemble(self, assembly_input: GraphAssemblyInput) -> GraphAssemblyResult:
+    def assemble(
+        self,
+        assembly_input: GraphAssemblyInput,
+    ) -> GraphAssemblyResult:
         publishable_candidates = tuple(
             item
             for item in assembly_input.candidates
             if item.validation_record.final_state in PUBLISHABLE_STATES
         )
+
         debug_candidates = tuple(
             item
             for item in assembly_input.candidates
             if item.validation_record.final_state not in PUBLISHABLE_STATES
         )
+
         nodes = tuple(
             _candidate_to_node(item)
             for item in publishable_candidates
             if item.candidate.fact_kind == "NODE"
         )
-        node_id_by_stable_key = {node.stable_key: node.node_id for node in nodes}
+
+        node_id_by_stable_key = {
+            node.stable_key: node.node_id
+            for node in nodes
+        }
+
         edges = tuple(
-            _candidate_to_edge(item, node_id_by_stable_key)
+            _candidate_to_edge(
+                item,
+                node_id_by_stable_key,
+            )
             for item in publishable_candidates
             if item.candidate.fact_kind == "EDGE"
         )
+
         snapshot = GraphSnapshot(
             schema_version=assembly_input.schema_version,
             snapshot_id=assembly_input.snapshot_id,
             project_id=assembly_input.project_id,
             audit_id=assembly_input.audit_id,
             repository_state_id=assembly_input.repository_state_id,
-            nodes=tuple(sorted(nodes, key=lambda node: node.stable_key)),
-            edges=tuple(sorted(edges, key=lambda edge: edge.edge_id)),
+            nodes=tuple(
+                sorted(
+                    nodes,
+                    key=lambda node: node.stable_key,
+                )
+            ),
+            edges=tuple(
+                sorted(
+                    edges,
+                    key=lambda edge: edge.edge_id,
+                )
+            ),
             issues=assembly_input.issues,
         )
-        validation = self._validator.validate(GraphValidationInput(snapshot=snapshot))
+
+        validation = self._validator.validate(
+            GraphValidationInput(
+                snapshot=snapshot,
+                allow_implicit_functional_subsystem_root=(
+                    assembly_input.allow_implicit_functional_subsystem_root
+                ),
+            )
+        )
+
         return GraphAssemblyResult(
             snapshot=snapshot,
             validation=validation,
@@ -107,16 +148,27 @@ class GraphAssembler:
         repository: GraphSnapshotRepository,
     ) -> PublishedGraphSnapshot:
         result = self.assemble(assembly_input)
+
         if not result.validation.auto_publish_allowed:
             raise GraphAssemblyError(result.validation)
+
         return repository.publish_snapshot(result.snapshot)
 
 
-def _candidate_to_node(candidate: ValidatedCandidateFact) -> GraphNode:
+def _candidate_to_node(
+    candidate: ValidatedCandidateFact,
+) -> GraphNode:
     fact = candidate.candidate
+
     stable_key = fact.metadata.get("stable_key")
+
     if not isinstance(stable_key, str) or not stable_key:
-        stable_key = fact.source_stable_key or fact.name or fact.fact_id
+        stable_key = (
+            fact.source_stable_key
+            or fact.name
+            or fact.fact_id
+        )
+
     return GraphNode(
         node_id=_entity_id("node", fact),
         stable_key=stable_key,
@@ -136,10 +188,17 @@ def _candidate_to_edge(
     node_id_by_stable_key: dict[str, str],
 ) -> GraphEdge:
     fact = candidate.candidate
+
     return GraphEdge(
         edge_id=_entity_id("edge", fact),
-        source_node_id=node_id_by_stable_key.get(fact.source_stable_key, fact.source_stable_key),
-        target_node_id=node_id_by_stable_key.get(fact.target_stable_key, fact.target_stable_key),
+        source_node_id=node_id_by_stable_key.get(
+            fact.source_stable_key,
+            fact.source_stable_key,
+        ),
+        target_node_id=node_id_by_stable_key.get(
+            fact.target_stable_key,
+            fact.target_stable_key,
+        ),
         edge_type=fact.edge_type,
         origin=EntityOrigin.INFERRED,
         validation_state=candidate.validation_record.final_state,
@@ -150,8 +209,13 @@ def _candidate_to_edge(
     )
 
 
-def _entity_id(prefix: str, fact: CandidateFact) -> str:
+def _entity_id(
+    prefix: str,
+    fact: CandidateFact,
+) -> str:
     value = fact.metadata.get(f"{prefix}_id")
+
     if isinstance(value, str) and value:
         return value
+
     return f"{prefix}-{uuid4()}"

@@ -8,10 +8,9 @@ from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import get_app_config, get_llm_provider, get_session
+from app.api.dependencies import get_app_config, get_session
 from app.core.config import AppConfig
 from app.infrastructure.db.models import ProjectRecord, RepositoryStateRecord
-from app.infrastructure.llm import LlmProvider
 from app.services.project_service import CreatedProject, ProjectPreflightResult, ProjectService
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -77,9 +76,8 @@ async def create_project(
     request: ProjectCreateRequest,
     config: Annotated[AppConfig, Depends(get_app_config)],
     session: Annotated[Session, Depends(get_session)],
-    llm_provider: Annotated[LlmProvider, Depends(get_llm_provider)],
-) -> ProjectResponse:
-    service = ProjectService(session=session, config=config, llm_provider=llm_provider)
+    ) -> ProjectResponse:
+    service = ProjectService(session=session, config=config)
     created = await service.create_project(
         name=request.name,
         repository_path=request.repository_path,
@@ -102,10 +100,9 @@ async def validate_project(
     request: ProjectValidateRequest,
     config: Annotated[AppConfig, Depends(get_app_config)],
     session: Annotated[Session, Depends(get_session)],
-    llm_provider: Annotated[LlmProvider, Depends(get_llm_provider)],
-) -> ProjectValidationResponse:
+    ) -> ProjectValidationResponse:
     ProjectService(session=session, config=config).get_project(project_id)
-    service = ProjectService(session=session, config=config, llm_provider=llm_provider)
+    service = ProjectService(session=session, config=config)
     preflight = await service.validate_project_repository(repository_path=request.repository_path)
     return _validation_response(preflight)
 

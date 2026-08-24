@@ -101,7 +101,7 @@ def test_projects_api_validate_preflights_existing_project_repository(tmp_path: 
     assert body["ok"] is True
     assert body["repository_name"] == "repo"
     assert body["repository_state"]["commit_sha"] == git(repository, "rev-parse", "HEAD")
-    assert body["provider_name"] == "fake"
+    assert body["provider_name"] is None
 
 
 def test_projects_api_preflight_rejects_non_git_without_flag(tmp_path: Path) -> None:
@@ -117,7 +117,7 @@ def test_projects_api_preflight_rejects_non_git_without_flag(tmp_path: Path) -> 
     assert_preflight_failure(response, "GIT_METADATA")
 
 
-def test_projects_api_preflight_rejects_unhealthy_llm_provider(tmp_path: Path) -> None:
+def test_projects_api_preflight_allows_unhealthy_llm_provider(tmp_path: Path) -> None:
     repository = init_git_repository(tmp_path / "repo")
     (repository / "README.md").write_text("hello\n", encoding="utf-8")
     git(repository, "add", "README.md")
@@ -129,7 +129,10 @@ def test_projects_api_preflight_rejects_unhealthy_llm_provider(tmp_path: Path) -
         json={"name": "LLM Down", "repository_path": str(repository)},
     )
 
-    assert_preflight_failure(response, "GIGACHAT_CONFIG")
+    assert response.status_code == 201
+    body = response.json()
+    assert body["name"] == "LLM Down"
+    assert body["repository_name"] == "repo"
 
 
 def test_projects_api_preflight_rejects_dirty_repo_when_clean_git_required(

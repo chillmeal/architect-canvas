@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.config import AppConfig, ConfigError
+from app.core.config import AppConfig
 from app.core.errors import AppError
 from app.core.security import PathSafetyError, validate_repository_root
 from app.domain.enums import AuditStatus
@@ -103,12 +103,10 @@ class ProjectService:
 
     async def validate_project_repository(self, *, repository_path: str) -> ProjectPreflightResult:
         root, git_metadata = await self._run_preflight(repository_path=repository_path)
+        # Repository validation is domain/infrastructure work. Agent availability is
+        # checked only when an audit actually starts.
         provider_name: str | None = None
         models_available: int | None = None
-        if self._llm_provider is not None:
-            health = await self._llm_provider.health_check()
-            provider_name = health.provider_name
-            models_available = health.models_available
         return ProjectPreflightResult(
             repository_name=root.name,
             commit_sha=git_metadata.commit_sha,
@@ -187,21 +185,7 @@ class ProjectService:
         except Exception as exc:  # noqa: BLE001
             failures.append(ProjectPreflightFailure("DATABASE_WRITABLE", str(exc)))
 
-        try:
-            if self._llm_provider is None:
-                raise ConfigError(["GIGACHAT_CREDENTIALS is required"])
-            health = await self._llm_provider.health_check()
-            if not health.ok:
-                failures.append(
-                    ProjectPreflightFailure(
-                        "GIGACHAT_CONFIG",
-                        health.message or "LLM provider health check failed",
-                    )
-                )
-        except ConfigError as exc:
-            failures.append(ProjectPreflightFailure("GIGACHAT_CONFIG", "; ".join(exc.errors)))
-        except Exception as exc:  # noqa: BLE001
-            failures.append(ProjectPreflightFailure("GIGACHAT_CONFIG", str(exc)))
+        # Deliberately no LLM/CLI health check here. CRUD must work offline.
 
         if failures:
             raise ProjectPreflightError(tuple(failures))

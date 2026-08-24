@@ -53,6 +53,40 @@ export interface AuditRetryRequest {
   "scope"?: string | null;
 }
 
+export interface AutomatedSystemCreateRequest {
+  "name": string;
+}
+
+export interface AutomatedSystemResponse {
+  "automated_system_id": string;
+  "created_at": string;
+  "name": string;
+  "updated_at": string;
+}
+
+export interface FunctionalSubsystemCreateRequest {
+  "name": string;
+  "repository_path"?: string | null;
+  "settings"?: Record<string, JsonValue>;
+}
+
+export interface FunctionalSubsystemPatchRequest {
+  "name"?: string | null;
+  "repository_path"?: string | null;
+  "settings"?: Record<string, JsonValue> | null;
+}
+
+export interface FunctionalSubsystemResponse {
+  "automated_system_id": string;
+  "created_at": string;
+  "functional_subsystem_id": string;
+  "name": string;
+  "repository_name": string | null;
+  "repository_path": string | null;
+  "settings": Record<string, JsonValue>;
+  "updated_at": string;
+}
+
 export interface GraphEdgeDetailResponse {
   "confidence": number;
   "contract": string | null;
@@ -230,6 +264,15 @@ export type ApiPath =
   | "/api/v1/audits/{audit_id}/graph"
   | "/api/v1/audits/{audit_id}/issues"
   | "/api/v1/audits/{audit_id}/retry"
+  | "/api/v1/automated-systems"
+  | "/api/v1/automated-systems"
+  | "/api/v1/automated-systems/{system_id}"
+  | "/api/v1/automated-systems/{system_id}"
+  | "/api/v1/automated-systems/{system_id}/functional-subsystems"
+  | "/api/v1/automated-systems/{system_id}/functional-subsystems"
+  | "/api/v1/functional-subsystems/{fp_id}"
+  | "/api/v1/functional-subsystems/{fp_id}"
+  | "/api/v1/functional-subsystems/{fp_id}"
   | "/api/v1/graphs/{graph_id}/edges/{edge_id}"
   | "/api/v1/graphs/{graph_id}/nodes/{node_id}"
   | "/api/v1/graphs/{graph_id}/revisions"
@@ -256,6 +299,15 @@ export type ApiMethod =
   | "GET"
   | "POST"
   | "GET"
+  | "POST"
+  | "DELETE"
+  | "GET"
+  | "GET"
+  | "POST"
+  | "DELETE"
+  | "GET"
+  | "PATCH"
+  | "GET"
   | "GET"
   | "GET"
   | "POST"
@@ -280,6 +332,15 @@ export type ApiOperationId =
   | "get_audit_graph_api_v1_audits__audit_id__graph_get"
   | "list_audit_issues_api_v1_audits__audit_id__issues_get"
   | "retry_audit_api_v1_audits__audit_id__retry_post"
+  | "list_automated_systems_api_v1_automated_systems_get"
+  | "create_automated_system_api_v1_automated_systems_post"
+  | "delete_automated_system_api_v1_automated_systems__system_id__delete"
+  | "get_automated_system_api_v1_automated_systems__system_id__get"
+  | "list_functional_subsystems_api_v1_automated_systems__system_id__functional_subsystems_get"
+  | "create_functional_subsystem_api_v1_automated_systems__system_id__functional_subsystems_post"
+  | "delete_functional_subsystem_api_v1_functional_subsystems__fp_id__delete"
+  | "get_functional_subsystem_api_v1_functional_subsystems__fp_id__get"
+  | "patch_functional_subsystem_api_v1_functional_subsystems__fp_id__patch"
   | "get_graph_edge_api_v1_graphs__graph_id__edges__edge_id__get"
   | "get_graph_node_api_v1_graphs__graph_id__nodes__node_id__get"
   | "list_graph_revisions_api_v1_graphs__graph_id__revisions_get"
@@ -305,6 +366,15 @@ export const API_OPERATIONS = {
   "get_audit_graph_api_v1_audits__audit_id__graph_get": { method: "GET", path: "/api/v1/audits/{audit_id}/graph" },
   "list_audit_issues_api_v1_audits__audit_id__issues_get": { method: "GET", path: "/api/v1/audits/{audit_id}/issues" },
   "retry_audit_api_v1_audits__audit_id__retry_post": { method: "POST", path: "/api/v1/audits/{audit_id}/retry" },
+  "list_automated_systems_api_v1_automated_systems_get": { method: "GET", path: "/api/v1/automated-systems" },
+  "create_automated_system_api_v1_automated_systems_post": { method: "POST", path: "/api/v1/automated-systems" },
+  "delete_automated_system_api_v1_automated_systems__system_id__delete": { method: "DELETE", path: "/api/v1/automated-systems/{system_id}" },
+  "get_automated_system_api_v1_automated_systems__system_id__get": { method: "GET", path: "/api/v1/automated-systems/{system_id}" },
+  "list_functional_subsystems_api_v1_automated_systems__system_id__functional_subsystems_get": { method: "GET", path: "/api/v1/automated-systems/{system_id}/functional-subsystems" },
+  "create_functional_subsystem_api_v1_automated_systems__system_id__functional_subsystems_post": { method: "POST", path: "/api/v1/automated-systems/{system_id}/functional-subsystems" },
+  "delete_functional_subsystem_api_v1_functional_subsystems__fp_id__delete": { method: "DELETE", path: "/api/v1/functional-subsystems/{fp_id}" },
+  "get_functional_subsystem_api_v1_functional_subsystems__fp_id__get": { method: "GET", path: "/api/v1/functional-subsystems/{fp_id}" },
+  "patch_functional_subsystem_api_v1_functional_subsystems__fp_id__patch": { method: "PATCH", path: "/api/v1/functional-subsystems/{fp_id}" },
   "get_graph_edge_api_v1_graphs__graph_id__edges__edge_id__get": { method: "GET", path: "/api/v1/graphs/{graph_id}/edges/{edge_id}" },
   "get_graph_node_api_v1_graphs__graph_id__nodes__node_id__get": { method: "GET", path: "/api/v1/graphs/{graph_id}/nodes/{node_id}" },
   "list_graph_revisions_api_v1_graphs__graph_id__revisions_get": { method: "GET", path: "/api/v1/graphs/{graph_id}/revisions" },
@@ -400,6 +470,96 @@ export class ApiClient {
     return this.request(
       "POST",
       "/api/v1/audits/{audit_id}/retry",
+      options,
+    );
+  }
+
+  async list_automated_systems_api_v1_automated_systems_get(
+    options: ApiRequestOptions<never> = {},
+  ): Promise<AutomatedSystemResponse[]> {
+    return this.request(
+      "GET",
+      "/api/v1/automated-systems",
+      options,
+    );
+  }
+
+  async create_automated_system_api_v1_automated_systems_post(
+    options: ApiRequestOptions<AutomatedSystemCreateRequest> = {},
+  ): Promise<AutomatedSystemResponse> {
+    return this.request(
+      "POST",
+      "/api/v1/automated-systems",
+      options,
+    );
+  }
+
+  async delete_automated_system_api_v1_automated_systems__system_id__delete(
+    options: ApiRequestOptions<never> = {},
+  ): Promise<void> {
+    return this.request(
+      "DELETE",
+      "/api/v1/automated-systems/{system_id}",
+      options,
+    );
+  }
+
+  async get_automated_system_api_v1_automated_systems__system_id__get(
+    options: ApiRequestOptions<never> = {},
+  ): Promise<AutomatedSystemResponse> {
+    return this.request(
+      "GET",
+      "/api/v1/automated-systems/{system_id}",
+      options,
+    );
+  }
+
+  async list_functional_subsystems_api_v1_automated_systems__system_id__functional_subsystems_get(
+    options: ApiRequestOptions<never> = {},
+  ): Promise<FunctionalSubsystemResponse[]> {
+    return this.request(
+      "GET",
+      "/api/v1/automated-systems/{system_id}/functional-subsystems",
+      options,
+    );
+  }
+
+  async create_functional_subsystem_api_v1_automated_systems__system_id__functional_subsystems_post(
+    options: ApiRequestOptions<FunctionalSubsystemCreateRequest> = {},
+  ): Promise<FunctionalSubsystemResponse> {
+    return this.request(
+      "POST",
+      "/api/v1/automated-systems/{system_id}/functional-subsystems",
+      options,
+    );
+  }
+
+  async delete_functional_subsystem_api_v1_functional_subsystems__fp_id__delete(
+    options: ApiRequestOptions<never> = {},
+  ): Promise<void> {
+    return this.request(
+      "DELETE",
+      "/api/v1/functional-subsystems/{fp_id}",
+      options,
+    );
+  }
+
+  async get_functional_subsystem_api_v1_functional_subsystems__fp_id__get(
+    options: ApiRequestOptions<never> = {},
+  ): Promise<FunctionalSubsystemResponse> {
+    return this.request(
+      "GET",
+      "/api/v1/functional-subsystems/{fp_id}",
+      options,
+    );
+  }
+
+  async patch_functional_subsystem_api_v1_functional_subsystems__fp_id__patch(
+    options: ApiRequestOptions<FunctionalSubsystemPatchRequest> = {},
+  ): Promise<FunctionalSubsystemResponse> {
+    return this.request(
+      "PATCH",
+      "/api/v1/functional-subsystems/{fp_id}",
       options,
     );
   }
