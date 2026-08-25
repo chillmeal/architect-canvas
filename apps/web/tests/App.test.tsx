@@ -31,6 +31,7 @@ import { buildFlowGraph } from "../src/features/graph-canvas/graphLayout";
 describe("App", () => {
   beforeEach(() => {
     window.history.replaceState(null, "", "/");
+    window.localStorage.removeItem("architecture-hidden-audits");
   });
 
   it("renders the React architecture workspace as the primary interface", async () => {
@@ -128,6 +129,32 @@ describe("App", () => {
 
     fireEvent.pointerLeave(trigger.closest(".snapshot-picker")!);
     await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "false"));
+  });
+
+  it("persists hidden versions in the frontend without deleting backend history", async () => {
+    const backend = createBackend({
+      listAutomatedSystems: vi.fn(async () => [automatedSystemFixture]),
+      listFunctionalSubsystems: vi.fn(async () => [functionalSubsystemFixture]),
+      listProjectAudits: vi.fn(async () => [
+        auditFixture("audit-old", "COMPLETED", "2026-08-20T10:00:00Z", "bbbbbbbb"),
+        auditFixture("audit-latest", "COMPLETED", "2026-08-24T10:00:00Z", "aaaaaaaa")
+      ])
+    });
+
+    const firstRender = render(<App backend={backend} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Скрыть v.1" })).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "Скрыть v.1" }));
+
+    expect(screen.queryByRole("button", { name: "Скрыть v.1" })).not.toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem("architecture-hidden-audits") ?? "[]")).toContain(
+      "audit-old"
+    );
+    firstRender.unmount();
+
+    render(<App backend={backend} />);
+    await waitFor(() => expect(screen.getByText("v.2")).toBeInTheDocument());
+    expect(screen.queryByText(/bbbbbbbb/)).not.toBeInTheDocument();
   });
 
   it("restores the selected FP version from the URL", async () => {

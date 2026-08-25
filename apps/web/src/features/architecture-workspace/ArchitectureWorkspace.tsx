@@ -134,6 +134,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
   const [graphsByAuditId, setGraphsByAuditId] = useState<
     Record<string, GraphProjectionResponse>
   >({});
+  const [hiddenAuditIds, setHiddenAuditIds] = useState<string[]>(() => readHiddenAuditIds());
   const [selectedAuditIdByFunctionalSubsystemId, setSelectedAuditIdByFunctionalSubsystemId] =
     useState<Record<string, string>>({});
   const [workspaceRoute, setWorkspaceRoute] = useState<WorkspaceRoute>(() => readWorkspaceRoute());
@@ -175,6 +176,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
   const updateMinimapViewportRef = useRef<(commit: boolean) => void>(() => {});
   const navigationViewportRef = useRef<NavigationViewport | null>(null);
   const minimapMetricsRef = useRef<MinimapMetrics | null>(null);
+  const hiddenAuditIdsRef = useRef(hiddenAuditIds);
   const panStartRef = useRef<{ x: number; y: number; cameraX: number; cameraY: number } | null>(
     null
   );
@@ -183,6 +185,8 @@ export function ArchitectureWorkspace({ backend }: Props) {
     offsetY: number;
     metrics: MinimapMetrics;
   } | null>(null);
+
+  hiddenAuditIdsRef.current = hiddenAuditIds;
 
   const applyCameraTransform = useCallback((nextCameraOffset: { x: number; y: number }) => {
     const inner = canvasInnerRef.current;
@@ -223,7 +227,9 @@ export function ArchitectureWorkspace({ backend }: Props) {
   const graphsByFunctionalSubsystemId = useMemo(() => {
     const selectedGraphs: Record<string, GraphProjectionResponse | undefined> = {};
     for (const functionalSubsystem of functionalSubsystems) {
-      const audits = auditsByFunctionalSubsystemId[functionalSubsystem.functional_subsystem_id] ?? [];
+      const audits = (
+        auditsByFunctionalSubsystemId[functionalSubsystem.functional_subsystem_id] ?? []
+      ).filter((audit) => !hiddenAuditIds.includes(audit.audit_id));
       const selectedAuditId =
         (functionalSubsystem.functional_subsystem_id === selectedProjectId
           ? selectedAuditIdByFunctionalSubsystemId[functionalSubsystem.functional_subsystem_id]
@@ -238,6 +244,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
     auditsByFunctionalSubsystemId,
     functionalSubsystems,
     graphsByAuditId,
+    hiddenAuditIds,
     selectedProjectId,
     selectedAuditIdByFunctionalSubsystemId
   ]);
@@ -557,21 +564,32 @@ export function ArchitectureWorkspace({ backend }: Props) {
         GRAPH_LOAD_CONCURRENCY,
         async (fp) => {
           try {
-            const audits = (await backend.listProjectAudits(fp.functional_subsystem_id, { signal }))
+            const allAudits = (await backend.listProjectAudits(fp.functional_subsystem_id, { signal }))
               .filter((audit) => SUCCESSFUL_AUDIT_STATUSES.has(audit.status))
               .sort(compareAuditsNewestFirst);
+            const visibleAudits = allAudits.filter(
+              (audit) => !hiddenAuditIdsRef.current.includes(audit.audit_id)
+            );
             const preferredAudit =
               fp.functional_subsystem_id === selectedFunctionalSubsystemId && requestedAuditId
-                ? audits.find((audit) => audit.audit_id === requestedAuditId) ?? audits[0] ?? null
-                : audits[0] ?? null;
+                ? visibleAudits.find((audit) => audit.audit_id === requestedAuditId) ?? visibleAudits[0] ?? null
+                : visibleAudits[0] ?? null;
             const graph = preferredAudit
               ? await backend.getAuditGraph(preferredAudit.audit_id, revisionId, { signal })
               : null;
-            return { fpId: fp.functional_subsystem_id, audits, audit: preferredAudit, graph, error: null };
+            return {
+              fpId: fp.functional_subsystem_id,
+              audits: allAudits,
+              visibleAudits,
+              audit: preferredAudit,
+              graph,
+              error: null
+            };
           } catch (error) {
             return {
               fpId: fp.functional_subsystem_id,
               audits: [],
+              visibleAudits: [],
               audit: null,
               graph: null,
               error: describeArchitectureBackendError(error)
@@ -590,7 +608,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
 
       setAuditsByFunctionalSubsystemId(audits);
       setGraphsByAuditId((current) => ({ ...current, ...graphs }));
-      setAvailableAudits(selected?.audits ?? []);
+      setAvailableAudits(selected?.visibleAudits ?? []);
       setCurrentAudit(selected?.audit ?? null);
       if (selected?.audit) {
         setSelectedAuditIdByFunctionalSubsystemId((current) => ({
@@ -980,7 +998,9 @@ export function ArchitectureWorkspace({ backend }: Props) {
     setSelectedEdgeDetail(null);
     if (scope.kind === "functional-subsystem") {
       setSelectedProjectId(scope.nodeId);
-      const audits = auditsByFunctionalSubsystemId[scope.nodeId] ?? [];
+      const audits = (auditsByFunctionalSubsystemId[scope.nodeId] ?? []).filter(
+        (audit) => !hiddenAuditIds.includes(audit.audit_id)
+      );
       const audit =
         audits.find(
           (item) => item.audit_id === selectedAuditIdByFunctionalSubsystemId[scope.nodeId]
@@ -1053,6 +1073,42 @@ export function ArchitectureWorkspace({ backend }: Props) {
       return;
     }
     void loadGraphForAudit(audit.audit_id, revisionId);
+  };
+
+  const hideVersion = (audit: AuditResponse) => {
+    if (hiddenAuditIds.includes(audit.audit_id)) return;
+    const nextHiddenAuditIds = [...hiddenAuditIds, audit.audit_id];
+    setHiddenAuditIds(nextHiddenAuditIds);
+    writeStorage("architecture-hidden-audits", JSON.stringify(nextHiddenAuditIds));
+
+    const nextAvailableAudits = availableAudits.filter((item) => item.audit_id !== audit.audit_id);
+    setAvailableAudits(nextAvailableAudits);
+    if (currentAudit?.audit_id !== audit.audit_id) return;
+
+    const nextAudit = nextAvailableAudits[0] ?? null;
+    if (nextAudit) {
+      selectVersion(nextAudit);
+      return;
+    }
+
+    setCurrentAudit(null);
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+    setSelectedEdgeDetail(null);
+    if (selectedProjectId) {
+      setSelectedAuditIdByFunctionalSubsystemId((current) => {
+        const next = { ...current };
+        delete next[selectedProjectId];
+        return next;
+      });
+      updateWorkspaceRoute({
+        systemId: selectedFunctionalSubsystem?.automated_system_id ?? null,
+        functionalSubsystemId: selectedProjectId,
+        version: null
+      });
+    }
+    setProjection(emptyGraphProjection);
+    setDataMode("draft");
   };
 
   const submitAddForm = async (event: FormEvent<HTMLFormElement>) => {
@@ -1227,10 +1283,12 @@ export function ArchitectureWorkspace({ backend }: Props) {
 
         {activeScope?.kind === "functional-subsystem" ? (
           <VersionPicker
+            allAudits={auditsByFunctionalSubsystemId[selectedProjectId ?? ""] ?? availableAudits}
             audits={availableAudits}
             currentAudit={currentAudit}
             open={openMenu === "version"}
             pickerRef={versionPickerRef}
+            onHide={hideVersion}
             onSelect={selectVersion}
             onOpen={() => setOpenMenu("version")}
             onClose={() => setOpenMenu((current) => (current === "version" ? null : current))}
@@ -1630,19 +1688,23 @@ function ScopeAddForm({
 }
 
 function VersionPicker({
+  allAudits,
   audits,
   currentAudit,
   open,
   pickerRef,
+  onHide,
   onSelect,
   onOpen,
   onClose,
   onToggle
 }: {
+  allAudits: AuditResponse[];
   audits: AuditResponse[];
   currentAudit: AuditResponse | null;
   open: boolean;
   pickerRef: RefObject<HTMLDivElement>;
+  onHide: (audit: AuditResponse) => void;
   onSelect: (audit: AuditResponse) => void;
   onOpen: () => void;
   onClose: () => void;
@@ -1707,27 +1769,40 @@ function VersionPicker({
         <div className="snapshot-menu__head">Версии архитектуры</div>
         {audits.length ? (
           audits.map((audit) => (
-            <button
+            <div
               className={[
-                "snapshot-option",
+                "snapshot-option-row",
                 selectedAudit?.audit_id === audit.audit_id ? "is-active" : ""
               ].filter(Boolean).join(" ")}
               key={audit.audit_id}
-              role="menuitemradio"
-              aria-checked={selectedAudit?.audit_id === audit.audit_id}
-              type="button"
-              onClick={() => onSelect(audit)}
             >
-              <span>
-                <span className="snapshot-option__name">
-                  {versionLabel(audits, audit)}
+              <button
+                className="snapshot-option"
+                role="menuitemradio"
+                aria-checked={selectedAudit?.audit_id === audit.audit_id}
+                type="button"
+                onClick={() => onSelect(audit)}
+              >
+                <span>
+                  <span className="snapshot-option__name">
+                    {versionLabel(allAudits, audit)}
+                  </span>
+                  <span className="snapshot-option__meta">
+                    {formatSnapshotDate(audit)} · {shortCommit(audit)}
+                  </span>
                 </span>
-                <span className="snapshot-option__meta">
-                  {formatSnapshotDate(audit)} · {shortCommit(audit)}
-                </span>
-              </span>
-              <CheckIcon />
-            </button>
+                <CheckIcon />
+              </button>
+              <button
+                className="snapshot-option__delete"
+                type="button"
+                aria-label={`Скрыть ${versionLabel(allAudits, audit)}`}
+                title="Убрать из списка"
+                onClick={() => onHide(audit)}
+              >
+                <TrashIcon />
+              </button>
+            </div>
           ))
         ) : (
           <div className="snapshot-menu__empty">Успешных версий пока нет</div>
@@ -2489,6 +2564,17 @@ function writeStorage(key: string, value: string): void {
     window.localStorage.setItem(key, value);
   } catch {
     // Local storage can be disabled in embedded browser contexts.
+  }
+}
+
+function readHiddenAuditIds(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(readStorage("architecture-hidden-audits", "[]"));
+    return Array.isArray(parsed) && parsed.every((value) => typeof value === "string")
+      ? parsed
+      : [];
+  } catch {
+    return [];
   }
 }
 

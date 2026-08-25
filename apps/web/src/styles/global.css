@@ -1853,6 +1853,39 @@
     .snapshot-option.is-active { background: var(--surface-green); color: var(--green); }
     .snapshot-option svg { width: 16px; height: 16px; opacity: 0; }
     .snapshot-option.is-active svg { opacity: 1; }
+    .snapshot-option-row {
+      display: flex;
+      align-items: stretch;
+      border-radius: 10px;
+    }
+    .snapshot-option-row:hover,
+    .snapshot-option-row:focus-within { background: var(--surface-soft); }
+    .snapshot-option-row .snapshot-option {
+      flex: 1;
+      width: auto;
+      background: transparent;
+    }
+    .snapshot-option-row.is-active { background: var(--surface-green); color: var(--green); }
+    .snapshot-option-row.is-active .snapshot-option { color: inherit; }
+    .snapshot-option-row.is-active .snapshot-option svg { opacity: 1; }
+    .snapshot-option-row .snapshot-option:hover,
+    .snapshot-option-row .snapshot-option:focus-visible { background: transparent; }
+    .snapshot-option__delete {
+      width: 30px;
+      margin: 5px 4px 5px 0;
+      padding: 0;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--muted);
+      opacity: .55;
+      cursor: pointer;
+    }
+    .snapshot-option__delete:hover,
+    .snapshot-option__delete:focus-visible { color: #e45b5b; background: var(--surface-hover); opacity: 1; outline: 0; }
+    .snapshot-option-row:hover .snapshot-option__delete,
+    .snapshot-option-row:focus-within .snapshot-option__delete { opacity: .75; }
+    .snapshot-option__delete svg { width: 15px; height: 15px; }
     .snapshot-option__name,
     .snapshot-option__meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .snapshot-option__name { font-size: 11px; font-weight: 650; }
