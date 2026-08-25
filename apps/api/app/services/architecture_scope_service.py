@@ -78,6 +78,22 @@ class ArchitectureScopeService:
         self._session.flush()
         return system
 
+    def update_system(self, *, system_id: str, name: str) -> AutomatedSystemRecord:
+        system = self.get_system(system_id)
+        project_ids = tuple(
+            self._session.scalars(
+                select(ProjectRecord.project_id).where(
+                    ProjectRecord.automated_system_id == system_id
+                )
+            ).all()
+        )
+        for project_id in project_ids:
+            self._ensure_no_active_audit(project_id)
+        system.name = name
+        system.updated_at = datetime.now(UTC)
+        self._session.flush()
+        return system
+
     def delete_system(self, system_id: str) -> None:
         self.get_system(system_id)
         project_ids = tuple(

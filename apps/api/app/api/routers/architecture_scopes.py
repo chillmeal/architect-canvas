@@ -25,6 +25,11 @@ class AutomatedSystemCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=255)
 
 
+class AutomatedSystemPatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=255)
+
+
 class AutomatedSystemResponse(BaseModel):
     automated_system_id: str
     name: str
@@ -128,6 +133,18 @@ def get_automated_system(
     service: Annotated[ArchitectureScopeService, Depends(get_scope_service)],
 ) -> AutomatedSystemResponse:
     return _system_response(service.get_system(system_id))
+
+
+@router.patch(
+    "/automated-systems/{system_id}",
+    response_model=AutomatedSystemResponse,
+)
+def patch_automated_system(
+    system_id: str,
+    request: AutomatedSystemPatchRequest,
+    service: Annotated[ArchitectureScopeService, Depends(get_scope_service)],
+) -> AutomatedSystemResponse:
+    return _system_response(service.update_system(system_id=system_id, name=request.name))
 
 
 @router.delete(

@@ -38,15 +38,12 @@
 ~~~text
 Автоматизированная система
 └── Функциональная подсистема
-    ├── Модуль
-    │   ├── Подмодуль
-    │   │   ├── Микросервис
-    │   │   └── Инфраструктурный компонент
-    │   └── Микросервис
-    └── Модуль
+    ├── Микросервис
+    ├── Микросервис
+    └── Микросервис
 ~~~
 
-Подмодуль является полноценной архитектурной областью, а не технической папкой. Внутри него может находиться несколько микросервисов и инфраструктурных компонентов. Наличие подмодуля необязательно: компонент может принадлежать модулю напрямую.
+Для MVP backend детерминированно владеет уровнями АС и ФП, а все сервисы успешного аудита принадлежат выбранной ФП напрямую. Типы MODULE и SUBMODULE сохраняются в domain enum для будущего расширения, но не требуются при публикации snapshot и не отображаются на основной канве.
 
 Граф отображает:
 
@@ -446,10 +443,8 @@ architecture-visualizer/
 
 - AUTOMATED_SYSTEM не имеет родителя внутри текущего графа.
 - FUNCTIONAL_SUBSYSTEM принадлежит AUTOMATED_SYSTEM.
-- MODULE принадлежит FUNCTIONAL_SUBSYSTEM.
-- SUBMODULE принадлежит MODULE.
-- MICROSERVICE, APPLICATION_COMPONENT и INFRA_COMPONENT принадлежат MODULE или SUBMODULE.
-- Подмодуль может содержать несколько компонентов.
+- MICROSERVICE и APPLICATION_COMPONENT опубликованного аудита принадлежат выбранной FUNCTIONAL_SUBSYSTEM напрямую.
+- MODULE и SUBMODULE допустимы как расширение модели, но не являются обязательными уровнями MVP.
 - Компонент имеет не более одного активного CONTAINS-родителя в одной graph revision.
 - CONTAINS не может образовывать цикл.
 - Между одинаковыми logical source, target, type и contract не должно быть дубликатов.
@@ -485,7 +480,8 @@ Stable key нельзя строить только из отображаемо�
 
 | Сущность | Назначение |
 | --- | --- |
-| Project | Настройки анализируемого проекта и разрешенный repository root |
+| AutomatedSystem | Сохранённая АС с собственным UUID |
+| Project / FunctionalSubsystem | Сохранённая ФП, её родительская АС и уникальный repository root |
 | RepositoryState | Commit, branch, dirty state, tree hash |
 | Audit | Один запуск конвейера |
 | AuditStage | Состояние отдельного этапа |
@@ -1218,7 +1214,7 @@ Unit можно переиспользовать, если:
 - node с edges — показать число затрагиваемых связей;
 - AUTOMATED_SYSTEM и FUNCTIONAL_SUBSYSTEM — усиленное подтверждение.
 
-Каскадное физическое удаление historical records запрещено.
+Отдельный historical snapshot физически не удаляется через UI. Исключение MVP: подтверждённое удаление ФП или АС является удалением всей бизнес-области и каскадно удаляет принадлежащие ей audits, snapshots, revisions и repository states.
 
 ### 14.3. Перенос override между аудитами
 
@@ -1237,10 +1233,14 @@ PROJECT_FUTURE применяется только при успешном stabl
 
 Базовый prefix: /api/v1.
 
-### 15.1. Projects
+### 15.1. Architecture scopes и projects
 
 | Метод | Endpoint | Назначение |
 | --- | --- | --- |
+| GET, POST | /automated-systems | Список и создание АС |
+| GET, PATCH, DELETE | /automated-systems/{system_id} | Чтение, переименование и подтверждённое удаление АС |
+| GET, POST | /automated-systems/{system_id}/functional-subsystems | Список и создание ФП |
+| GET, PATCH, DELETE | /functional-subsystems/{fp_id} | Чтение, имя/repository path и подтверждённое удаление ФП |
 | POST | /projects | Создать проект |
 | GET | /projects | Список проектов |
 | GET | /projects/{project_id} | Получить проект |
@@ -1306,6 +1306,9 @@ Frontend не:
 
 Обязательное отображение:
 
+- иерархия АС → ФП → сервисы без обязательных MODULE/SUBMODULE;
+- selector только успешных immutable snapshots выбранной ФП, новые сверху;
+- ввод и сохранение отдельного repository path для каждой ФП;
 - текущий audit и revision;
 - дата и commit;
 - прогресс;
@@ -1314,6 +1317,8 @@ Frontend не:
 - различие manual и inferred;
 - review state;
 - подтверждение опасных удалений.
+
+Канва использует детерминированный relation-aware layout с динамическими границами АС/ФП. Wheel и двухпальцевый scroll изменяют zoom относительно центра видимой области; pan выполняется только явным drag. Тема применяется из local storage до загрузки React, чтобы исключить вспышку другой темы.
 
 ---
 

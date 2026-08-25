@@ -80,6 +80,12 @@ export type ArchitectureBackend = {
     options?: ScopeRequestOptions
   ): Promise<AutomatedSystemResponse>;
 
+  updateAutomatedSystem(
+    systemId: string,
+    name: string,
+    options?: ScopeRequestOptions
+  ): Promise<AutomatedSystemResponse>;
+
   deleteAutomatedSystem(
     systemId: string,
     options?: ScopeRequestOptions
@@ -225,6 +231,24 @@ export class GeneratedArchitectureBackend implements ArchitectureBackend {
         headers: {
           "Content-Type": "application/json",
           "Idempotency-Key": idempotencyKey
+        },
+        body: JSON.stringify({ name })
+      }
+    );
+  }
+
+  updateAutomatedSystem(
+    systemId: string,
+    name: string,
+    options: ScopeRequestOptions = {}
+  ) {
+    return scopeRequest<AutomatedSystemResponse>(
+      `/automated-systems/${encodeURIComponent(systemId)}`,
+      {
+        method: "PATCH",
+        signal: options.signal,
+        headers: {
+          "Content-Type": "application/json"
         },
         body: JSON.stringify({ name })
       }

@@ -7,17 +7,20 @@ import {
   useState,
   type FormEvent,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
   type WheelEvent as ReactWheelEvent
 } from "react";
 
 import type {
   AuditResponse,
+  GraphEdgeDetailResponse,
   GraphProjectionResponse,
   ProjectResponse
 } from "../../api/client";
 import {
   describeArchitectureBackendError,
-  type ArchitectureBackend
+  type ArchitectureBackend,
+  type FunctionalSubsystemResponse
 } from "../../api/architectureClient";
 import {
   buildConnectionRoute,
@@ -35,22 +38,24 @@ import {
   type HierarchyLine,
   type VisualEdge,
   type VisualFunctionalSubsystem,
-  type VisualModule,
   type VisualNode,
-  type VisualSubmodule,
   type VisualSystem
 } from "./model";
 import { emptyGraphProjection } from "./emptyProjection";
-import { buildDomainScopeProjection, functionalSubsystemToProject } from "./domainProjection";
+import {
+  buildCanvasProjection,
+  buildDomainScopeProjection,
+  functionalSubsystemToProject
+} from "./domainProjection";
+import { buildCanvasLayout, type CanvasLayout, type CanvasRect } from "./canvasLayout";
 
 type Props = {
   backend: ArchitectureBackend;
 };
 
 type ThemeName = "light" | "dark";
-type LayoutMode = "hierarchy" | "horizontal";
 type DataMode = "reference" | "backend" | "draft";
-type OpenMenu = "scope" | "audit" | "more" | null;
+type OpenMenu = "scope" | "snapshot" | "audit" | "more" | null;
 type AuditPanel = "setup" | "progress";
 type AddFormState = { kind: "system" } | { kind: "fp"; systemId: string } | null;
 
@@ -71,8 +76,6 @@ type MiniViewport = {
   height: number;
 };
 
-const GRAPH_WIDTH = 1160;
-const GRAPH_HEIGHT = 820;
 const MIN_ZOOM = 0.55;
 const MAX_ZOOM = 1.4;
 const TERMINAL_AUDIT_STATUSES = new Set([
@@ -82,6 +85,7 @@ const TERMINAL_AUDIT_STATUSES = new Set([
   "CANCELLED",
   "INTERRUPTED"
 ]);
+const SUCCESSFUL_AUDIT_STATUSES = new Set(["COMPLETED", "COMPLETED_WITH_WARNINGS"]);
 const AUDIT_STEPS = [
   "Индексация репозитория",
   "Поиск компонентов и связей",
@@ -90,11 +94,12 @@ const AUDIT_STEPS = [
 
 export function ArchitectureWorkspace({ backend }: Props) {
   const [theme, setTheme] = useState<ThemeName>(() => readTheme());
-  const [layout, setLayout] = useState<LayoutMode>(() => readLayout());
   const [projection, setProjection] = useState<GraphProjectionResponse>(emptyGraphProjection);
   const [scopeProjection, setScopeProjection] = useState<GraphProjectionResponse>(emptyGraphProjection);
   const [dataMode, setDataMode] = useState<DataMode>("draft");
   const [projects, setProjects] = useState<ProjectResponse[]>([]);
+  const [functionalSubsystems, setFunctionalSubsystems] = useState<FunctionalSubsystemResponse[]>([]);
+  const [availableAudits, setAvailableAudits] = useState<AuditResponse[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [currentAudit, setCurrentAudit] = useState<AuditResponse | null>(null);
   const [runningAuditId, setRunningAuditId] = useState<string | null>(null);
@@ -103,9 +108,12 @@ export function ArchitectureWorkspace({ backend }: Props) {
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [auditPanel, setAuditPanel] = useState<AuditPanel>("setup");
   const [addForm, setAddForm] = useState<AddFormState>(null);
+  const [editingScopeId, setEditingScopeId] = useState<string | null>(null);
+  const [repositoryPathDraft, setRepositoryPathDraft] = useState("");
   const [pendingDeleteScopeId, setPendingDeleteScopeId] = useState<string | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [selectedEdgeDetail, setSelectedEdgeDetail] = useState<GraphEdgeDetailResponse | null>(null);
   const [zoom, setZoom] = useState(1);
   const [connectionRoutes, setConnectionRoutes] = useState<Record<string, ConnectionRoute>>({});
   const [miniShapes, setMiniShapes] = useState<MiniShape[]>([]);
@@ -113,6 +121,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
   const [apiMessage, setApiMessage] = useState("Backend domain загружается");
 
   const scopePickerRef = useRef<HTMLDivElement | null>(null);
+  const snapshotPickerRef = useRef<HTMLDivElement | null>(null);
   const auditControlRef = useRef<HTMLDivElement | null>(null);
   const moreControlRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLDivElement | null>(null);
@@ -128,29 +137,45 @@ export function ArchitectureWorkspace({ backend }: Props) {
   );
   const minimapDragRef = useRef<{ offsetX: number; offsetY: number } | null>(null);
 
-  const view = useMemo(() => buildArchitectureView(projection), [projection]);
   const scopeView = useMemo(() => buildArchitectureView(scopeProjection), [scopeProjection]);
   const activeScope = useMemo(
     () => scopeView.scopes.find((scope) => scope.id === activeScopeId) ?? scopeView.scopes[0] ?? null,
     [activeScopeId, scopeView.scopes]
   );
-  // Domain navigation and graph rendering are intentionally separate. The selected FP
-  // chooses the audit; the published graph remains the renderer's only source of nodes/edges.
+  const canvasProjection = useMemo(
+    () => buildCanvasProjection(scopeProjection, projection, activeScope),
+    [activeScope, projection, scopeProjection]
+  );
+  const view = useMemo(() => buildArchitectureView(canvasProjection), [canvasProjection]);
   const activeSystem = view.systems[0] ?? null;
+  const canvasLayout = useMemo(
+    () => buildCanvasLayout(activeSystem, view.relationEdges),
+    [activeSystem, view.relationEdges]
+  );
   const selectedProject = useMemo(
     () => projects.find((project) => project.project_id === selectedProjectId) ?? null,
     [projects, selectedProjectId]
+  );
+  const selectedFunctionalSubsystem = useMemo(
+    () =>
+      functionalSubsystems.find(
+        (functionalSubsystem) =>
+          functionalSubsystem.functional_subsystem_id === selectedProjectId
+      ) ?? null,
+    [functionalSubsystems, selectedProjectId]
   );
   const selectedNode = selectedNodeId ? view.nodeById.get(selectedNodeId) ?? null : null;
   const auditProgress = currentAudit ? auditProgressForStatus(currentAudit.status) : 0;
   const activeAuditStep = auditProgress >= 100 ? -1 : auditProgress < 34 ? 0 : auditProgress < 68 ? 1 : 2;
   const repositoryName = selectedProject?.repository_name ?? repositoryNameFromProjection(projection);
-  const repositoryMeta = selectedProject
-    ? "Репозиторий подключён"
+  const repositoryMeta = selectedFunctionalSubsystem?.repository_path
+    ? selectedFunctionalSubsystem.repository_path
     : dataMode === "backend"
       ? "Graph projection загружен"
-      : "Нужен backend project для аудита";
-  const canStartAudit = Boolean(selectedProjectId && selectedProject && selectedProject.repository_name !== "Репозиторий не выбран");
+      : "Укажите абсолютный путь";
+  const canStartAudit = Boolean(
+    selectedProjectId && selectedProject && selectedFunctionalSubsystem?.repository_path
+  );
   const canDeleteActiveScope = Boolean(activeScope);
   const deleteDescriptor = activeScope
     ? `${activeScope.kind === "system" ? "АС" : "ФП"} · ${activeScope.label}`
@@ -164,14 +189,13 @@ export function ArchitectureWorkspace({ backend }: Props) {
     writeStorage("architecture-theme", theme);
   }, [theme]);
 
-  useLayoutEffect(() => {
-    document.body.dataset.layout = layout;
-    writeStorage("architecture-layout", layout);
-  }, [layout]);
-
   useEffect(() => {
     document.body.dataset.architectureScope = activeScope?.viewScope ?? "empty";
   }, [activeScope]);
+
+  useEffect(() => {
+    setRepositoryPathDraft(selectedFunctionalSubsystem?.repository_path ?? "");
+  }, [selectedFunctionalSubsystem]);
 
   useEffect(() => {
     if (!activeScope || activeScope.id !== activeScopeId) {
@@ -183,6 +207,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
     const onDocumentClick = (event: MouseEvent) => {
       const target = event.target as Node;
       if (!scopePickerRef.current?.contains(target) && openMenu === "scope") setOpenMenu(null);
+      if (!snapshotPickerRef.current?.contains(target) && openMenu === "snapshot") setOpenMenu(null);
       if (!auditControlRef.current?.contains(target) && openMenu === "audit") setOpenMenu(null);
       if (!moreControlRef.current?.contains(target) && openMenu === "more") {
         setOpenMenu(null);
@@ -193,8 +218,10 @@ export function ArchitectureWorkspace({ backend }: Props) {
       if (event.key !== "Escape") return;
       setOpenMenu(null);
       setPendingDeleteScopeId(null);
+      setEditingScopeId(null);
       setSelectedNodeId(null);
       setSelectedEdgeId(null);
+      setSelectedEdgeDetail(null);
     };
     document.addEventListener("click", onDocumentClick);
     document.addEventListener("keydown", onKeyDown);
@@ -257,37 +284,54 @@ export function ArchitectureWorkspace({ backend }: Props) {
     const surface = minimapSurfaceRef.current;
     if (!canvas || !canvasContent || !surface) return;
 
-    const metrics = minimapMetrics(surface);
     const navigationViewport = getNavigationViewport(canvas, rightRailRef.current, zoomToolbarRef.current);
-    const visibleWidth = Math.min(GRAPH_WIDTH, navigationViewport.width / zoomRef.current);
-    const visibleHeight = Math.min(GRAPH_HEIGHT, navigationViewport.height / zoomRef.current);
-    const maxLeft = Math.max(0, GRAPH_WIDTH - visibleWidth);
-    const maxTop = Math.max(0, GRAPH_HEIGHT - visibleHeight);
-    const graphLeft = clamp(
-      (canvas.scrollLeft + navigationViewport.left - canvasContent.offsetLeft) / zoomRef.current,
-      0,
-      maxLeft
-    );
-    const graphTop = clamp(
-      (canvas.scrollTop + navigationViewport.top - canvasContent.offsetTop) / zoomRef.current,
-      0,
-      maxTop
+    const visibleWidth = navigationViewport.width / zoomRef.current;
+    const visibleHeight = navigationViewport.height / zoomRef.current;
+    const graphLeft =
+      (canvas.scrollLeft + navigationViewport.left - canvasContent.offsetLeft) /
+      zoomRef.current;
+    const graphTop =
+      (canvas.scrollTop + navigationViewport.top - canvasContent.offsetTop) /
+      zoomRef.current;
+    const metrics = minimapMetrics(
+      surface,
+      canvasLayout.width,
+      canvasLayout.height,
+      { left: graphLeft, top: graphTop, width: visibleWidth, height: visibleHeight }
     );
 
     setMiniViewport({
       left: metrics.offsetX + graphLeft * metrics.scale,
       top: metrics.offsetY + graphTop * metrics.scale,
-      width: Math.max(18, visibleWidth * metrics.scale),
-      height: Math.max(18, visibleHeight * metrics.scale)
+      width: Math.max(6, visibleWidth * metrics.scale),
+      height: Math.max(6, visibleHeight * metrics.scale)
     });
-  }, []);
+  }, [canvasLayout.height, canvasLayout.width]);
 
   const updateMinimap = useCallback(() => {
     const inner = canvasInnerRef.current;
+    const canvas = canvasRef.current;
+    const canvasContent = canvasContentRef.current;
     const surface = minimapSurfaceRef.current;
-    if (!inner || !surface) return;
+    if (!inner || !canvas || !canvasContent || !surface) return;
 
-    const metrics = minimapMetrics(surface);
+    const navigationViewport = getNavigationViewport(canvas, rightRailRef.current, zoomToolbarRef.current);
+    const viewport = {
+      left:
+        (canvas.scrollLeft + navigationViewport.left - canvasContent.offsetLeft) /
+        zoomRef.current,
+      top:
+        (canvas.scrollTop + navigationViewport.top - canvasContent.offsetTop) /
+        zoomRef.current,
+      width: navigationViewport.width / zoomRef.current,
+      height: navigationViewport.height / zoomRef.current
+    };
+    const metrics = minimapMetrics(
+      surface,
+      canvasLayout.width,
+      canvasLayout.height,
+      viewport
+    );
     const shapes: MiniShape[] = [];
     for (const element of inner.querySelectorAll<HTMLElement>(".boundary, .service, .event-bus")) {
       const rect = getBaseRect(element, inner);
@@ -311,7 +355,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
     }
     setMiniShapes(shapes);
     updateMinimapViewport();
-  }, [selectedNodeId, updateMinimapViewport]);
+  }, [canvasLayout.height, canvasLayout.width, selectedNodeId, updateMinimapViewport]);
 
   const requestCanvasMetricsUpdate = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -322,7 +366,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
 
   useLayoutEffect(() => {
     requestCanvasMetricsUpdate();
-  }, [layout, projection, requestCanvasMetricsUpdate, selectedNodeId, zoom]);
+  }, [canvasProjection, requestCanvasMetricsUpdate, selectedNodeId, zoom]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -361,10 +405,15 @@ export function ArchitectureWorkspace({ backend }: Props) {
   const loadLatestProjectGraph = useCallback(
     async (projectId: string, signal?: AbortSignal) => {
       const audits = await backend.listProjectAudits(projectId, { signal });
-      const latestAudit =
-        [...audits].reverse().find((audit) => TERMINAL_AUDIT_STATUSES.has(audit.status)) ??
-        audits[audits.length - 1] ??
-        null;
+      const successfulAudits = audits
+        .filter((audit) => SUCCESSFUL_AUDIT_STATUSES.has(audit.status))
+        .sort(
+          (left, right) =>
+            new Date(right.completed_at ?? right.created_at).getTime() -
+            new Date(left.completed_at ?? left.created_at).getTime()
+        );
+      setAvailableAudits(successfulAudits);
+      const latestAudit = successfulAudits[0] ?? null;
       setCurrentAudit(latestAudit);
       if (!latestAudit) {
         setProjection(emptyGraphProjection);
@@ -385,6 +434,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
       );
       const fps = groups.flat();
       setScopeProjection(buildDomainScopeProjection(systems, fps));
+      setFunctionalSubsystems(fps);
       setProjects(fps.map(functionalSubsystemToProject));
       return { systems, fps };
     },
@@ -402,6 +452,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
           setProjection(emptyGraphProjection);
           setSelectedProjectId(null);
           setActiveScopeId(null);
+          setAvailableAudits([]);
           setApiMessage("Backend доступен · архитектур пока нет");
           return;
         }
@@ -419,152 +470,118 @@ export function ArchitectureWorkspace({ backend }: Props) {
 
             // Доменная структура уже успешно загружена.
             // Ошибка истории/графа не должна удалять АС и ФП из интерфейса.
-              setProjection(emptyGraphProjection);
-              setDataMode("draft");
-              setCurrentAudit(null);
-              setApiMessage(
-                `ФП загружена · граф пока недоступен: ${describeArchitectureBackendError(error)}`
-              );
-            }
-
-            return;
+            setProjection(emptyGraphProjection);
+            setDataMode("draft");
+            setCurrentAudit(null);
+            setApiMessage(
+              `ФП загружена · граф пока недоступен: ${describeArchitectureBackendError(error)}`
+            );
           }
 
-          const system = systems[systems.length - 1];
-
-          setSelectedProjectId(null);
-          setActiveScopeId(`scope:${system.automated_system_id}`);
-          setProjection(emptyGraphProjection);
-          setDataMode("draft");
-          setCurrentAudit(null);
-          setApiMessage("АС загружена · добавьте ФП");
-        } catch (error) {
-          if (signal?.aborted) return;
-
-          // Сюда попадаем только если не смогли загрузить сам backend/domain state.
-          setApiMessage(
-            `Backend недоступен · ${describeArchitectureBackendError(error)}`
-          );
-          setProjection(emptyGraphProjection);
-          setScopeProjection(emptyGraphProjection);
-          setProjects([]);
-          setSelectedProjectId(null);
-          setActiveScopeId(null);
-          setCurrentAudit(null);
-          setDataMode("draft");
+          return;
         }
-      },
-      [backend, loadLatestProjectGraph, refreshDomainState]
-    );
 
-    useEffect(() => {
-      const controller = new AbortController();
-      void loadBackendState(controller.signal);
-      return () => controller.abort();
-    }, [loadBackendState]);
+        const system = systems[systems.length - 1];
 
-    useEffect(() => {
-      if (!runningAuditId) return undefined;
-      let cancelled = false;
+        setSelectedProjectId(null);
+        setActiveScopeId(`scope:${system.automated_system_id}`);
+        setProjection(emptyGraphProjection);
+        setDataMode("draft");
+        setCurrentAudit(null);
+        setApiMessage("АС загружена · добавьте ФП");
+      } catch (error) {
+        if (signal?.aborted) return;
 
-      const refreshAudit = async () => {
-        try {
-          const audit = await backend.getAudit(runningAuditId);
-          if (cancelled) return;
-          setCurrentAudit(audit);
-          if (TERMINAL_AUDIT_STATUSES.has(audit.status)) {
-            setRunningAuditId(null);
-            if (audit.status === "COMPLETED" || audit.status === "COMPLETED_WITH_WARNINGS") {
-              await loadGraphForAudit(audit.audit_id, revisionId);
-            } else {
-              setApiMessage(auditFailureMessage(audit));
-            }
-          }
-        } catch (error) {
-          if (cancelled) return;
+        // Сюда попадаем только если не смогли загрузить сам backend/domain state.
+        setApiMessage(
+          `Backend недоступен · ${describeArchitectureBackendError(error)}`
+        );
+        setProjection(emptyGraphProjection);
+        setScopeProjection(emptyGraphProjection);
+        setProjects([]);
+        setFunctionalSubsystems([]);
+        setAvailableAudits([]);
+        setSelectedProjectId(null);
+        setActiveScopeId(null);
+        setCurrentAudit(null);
+        setDataMode("draft");
+      }
+    },
+    [backend, loadLatestProjectGraph, refreshDomainState]
+  );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadBackendState(controller.signal);
+    return () => controller.abort();
+  }, [loadBackendState]);
+
+  useEffect(() => {
+    if (!runningAuditId) return undefined;
+    let cancelled = false;
+
+    const refreshAudit = async () => {
+      try {
+        const audit = await backend.getAudit(runningAuditId);
+        if (cancelled) return;
+        setCurrentAudit(audit);
+        if (TERMINAL_AUDIT_STATUSES.has(audit.status)) {
           setRunningAuditId(null);
-          setApiMessage(`Не удалось обновить аудит: ${describeArchitectureBackendError(error)}`);
+          if (audit.status === "COMPLETED" || audit.status === "COMPLETED_WITH_WARNINGS") {
+            await loadLatestProjectGraph(audit.project_id);
+          } else {
+            setApiMessage(auditFailureMessage(audit));
+          }
         }
-      };
+      } catch (error) {
+        if (cancelled) return;
+        setRunningAuditId(null);
+        setApiMessage(`Не удалось обновить аудит: ${describeArchitectureBackendError(error)}`);
+      }
+    };
 
-      void refreshAudit();
-      const timer = window.setInterval(() => void refreshAudit(), 700);
-      return () => {
-        cancelled = true;
-        window.clearInterval(timer);
-      };
-    }, [backend, loadGraphForAudit, revisionId, runningAuditId]);
+    void refreshAudit();
+    const timer = window.setInterval(() => void refreshAudit(), 700);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [backend, loadLatestProjectGraph, runningAuditId]);
 
-    const connectRepository = useCallback(async (): Promise<ProjectResponse | null> => {
-    const fpId =
-      selectedProjectId ??
-      selectedProject?.project_id ??
-      (activeScope?.kind === "functional-subsystem"
-        ? activeScope.nodeId
-        : null);
-
-    console.log("CONNECT REPOSITORY", {
-      selectedProjectId,
-      selectedProject: selectedProject?.project_id,
-      activeScope,
-      fpId
-    });
-
-    if (!fpId) {
+  const saveRepositoryPath = useCallback(async (): Promise<ProjectResponse | null> => {
+    if (!selectedProjectId) {
       setApiMessage("Сначала выберите ФП");
       return null;
     }
 
     try {
-      setApiMessage("Открываю выбор папки репозитория");
-
-      console.log("CALLING PICKER");
-
-      const selection = await backend.pickLocalRepositoryDirectory();
-
-      let repositoryPath = selection.repository_path;
-
-      if (!selection.supported) {
-        repositoryPath = window.prompt(
-          "Укажите абсолютный путь к локальному репозиторию",
-          ""
-        );
-      }
-
-      if (!repositoryPath?.trim()) {
-        setApiMessage("Выбор репозитория отменён");
-        return null;
-      }
-
-      setApiMessage("Проверяю репозиторий через backend");
-
-      const fp = await backend.updateFunctionalSubsystem(fpId, {
-        repository_path: repositoryPath.trim()
+      setApiMessage("Проверяю путь репозитория");
+      const fp = await backend.updateFunctionalSubsystem(selectedProjectId, {
+        repository_path: repositoryPathDraft.trim() || null
       });
-
       const project = functionalSubsystemToProject(fp);
-
-      setProjects((current) => [
-        project,
+      setFunctionalSubsystems((current) => [
         ...current.filter(
-          (item) => item.project_id !== project.project_id
-        )
+          (item) => item.functional_subsystem_id !== fp.functional_subsystem_id
+        ),
+        fp
       ]);
-
-      setSelectedProjectId(project.project_id);
-
+      setProjects((current) => [
+        ...current.filter((item) => item.project_id !== project.project_id),
+        project
+      ]);
+      setRepositoryPathDraft(fp.repository_path ?? "");
       setApiMessage(
-        `Репозиторий подключён · ${project.repository_name ?? project.name}`
+        fp.repository_path
+          ? `Путь сохранён · ${fp.repository_name ?? fp.name}`
+          : "Путь репозитория очищен"
       );
-
       return project;
     } catch (error) {
-      setApiMessage(
-        `Репозиторий не подключён: ${describeArchitectureBackendError(error)}`
-      );
+      setApiMessage(`Путь не сохранён: ${describeArchitectureBackendError(error)}`);
       return null;
     }
-  }, [activeScope, backend, selectedProject, selectedProjectId]);
+  }, [backend, repositoryPathDraft, selectedProjectId]);
 
   const addScope = useCallback(
     async (name: string, kind: "system" | "fp", parentSystemId: string | null) => {
@@ -626,14 +643,42 @@ export function ArchitectureWorkspace({ backend }: Props) {
     } finally {
       setSelectedNodeId(null);
       setSelectedEdgeId(null);
+      setSelectedEdgeDetail(null);
       setPendingDeleteScopeId(null);
       setOpenMenu(null);
     }
   }, [backend, loadLatestProjectGraph, pendingDeleteScope, refreshDomainState]);
 
+  const renameScope = useCallback(
+    async (scope: ArchitectureScope, name: string) => {
+      try {
+        if (scope.kind === "system") {
+          await backend.updateAutomatedSystem(scope.nodeId, name);
+        } else {
+          await backend.updateFunctionalSubsystem(scope.nodeId, { name });
+        }
+        await refreshDomainState();
+        setEditingScopeId(null);
+        setApiMessage("Название сохранено в backend");
+      } catch (error) {
+        setApiMessage(`Название не сохранено: ${describeArchitectureBackendError(error)}`);
+      }
+    },
+    [backend, refreshDomainState]
+  );
+
   const startAudit = useCallback(async () => {
-    const project = selectedProject ?? (await connectRepository());
-    if (!project) return;
+    let project = selectedProject;
+    if (
+      repositoryPathDraft.trim() !==
+      (selectedFunctionalSubsystem?.repository_path ?? "")
+    ) {
+      project = await saveRepositoryPath();
+    }
+    if (!project || !repositoryPathDraft.trim()) {
+      setApiMessage("Сначала сохраните путь репозитория");
+      return;
+    }
 
     try {
       setAuditPanel("progress");
@@ -646,17 +691,27 @@ export function ArchitectureWorkspace({ backend }: Props) {
       setApiMessage(`Аудит не запущен: ${describeArchitectureBackendError(error)}`);
       setAuditPanel("setup");
     }
-  }, [backend, connectRepository, selectedProject]);
+  }, [
+    backend,
+    repositoryPathDraft,
+    saveRepositoryPath,
+    selectedFunctionalSubsystem?.repository_path,
+    selectedProject
+  ]);
 
   const setZoomLevel = useCallback(
-    (nextZoom: number, clientX?: number, clientY?: number) => {
+    (nextZoom: number) => {
       const canvas = canvasRef.current;
       const canvasContent = canvasContentRef.current;
       if (!canvas || !canvasContent) return;
       const normalizedZoom = clamp(nextZoom, MIN_ZOOM, MAX_ZOOM);
-      const rect = canvas.getBoundingClientRect();
-      const originX = clientX == null ? canvas.clientWidth / 2 : clientX - rect.left;
-      const originY = clientY == null ? canvas.clientHeight / 2 : clientY - rect.top;
+      const navigationViewport = getNavigationViewport(
+        canvas,
+        rightRailRef.current,
+        zoomToolbarRef.current
+      );
+      const originX = navigationViewport.left + navigationViewport.width / 2;
+      const originY = navigationViewport.top + navigationViewport.height / 2;
       const contentX = (canvas.scrollLeft + originX - canvasContent.offsetLeft) / zoomRef.current;
       const contentY = (canvas.scrollTop + originY - canvasContent.offsetTop) / zoomRef.current;
 
@@ -677,6 +732,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
     setAddForm(null);
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
+    setSelectedEdgeDetail(null);
     if (scope.kind === "functional-subsystem") {
       setSelectedProjectId(scope.nodeId);
 
@@ -691,6 +747,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
     } else {
       setSelectedProjectId(null);
       setCurrentAudit(null);
+      setAvailableAudits([]);
       setProjection(emptyGraphProjection);
       setDataMode("draft");
     }
@@ -699,16 +756,36 @@ export function ArchitectureWorkspace({ backend }: Props) {
   const selectNode = (nodeId: string) => {
     setSelectedNodeId((current) => (current === nodeId ? null : nodeId));
     setSelectedEdgeId(null);
+    setSelectedEdgeDetail(null);
     if (dataMode === "backend") {
       void backend.getGraphNode(projection.graph_id, nodeId).catch(() => undefined);
     }
   };
 
   const selectEdge = (edgeId: string) => {
-    setSelectedEdgeId((current) => (current === edgeId ? null : edgeId));
-    if (dataMode === "backend") {
-      void backend.getGraphEdge(projection.graph_id, edgeId).catch(() => undefined);
+    if (selectedEdgeId === edgeId) {
+      setSelectedEdgeId(null);
+      setSelectedEdgeDetail(null);
+      return;
     }
+    setSelectedEdgeId(edgeId);
+    setSelectedEdgeDetail(null);
+    if (dataMode !== "backend") return;
+    void backend
+      .getGraphEdge(projection.graph_id, edgeId)
+      .then((detail) => setSelectedEdgeDetail(detail))
+      .catch((error) => {
+        setApiMessage(`Контракт связи не загружен: ${describeArchitectureBackendError(error)}`);
+      });
+  };
+
+  const selectSnapshot = (audit: AuditResponse) => {
+    setCurrentAudit(audit);
+    setOpenMenu(null);
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+    setSelectedEdgeDetail(null);
+    void loadGraphForAudit(audit.audit_id, revisionId);
   };
 
   const submitAddForm = async (event: FormEvent<HTMLFormElement>) => {
@@ -731,11 +808,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
     event.preventDefault();
     event.stopPropagation();
 
-    setZoomLevel(
-      zoomRef.current * Math.exp(-event.deltaY * 0.001),
-      event.clientX,
-      event.clientY
-    );
+    setZoomLevel(zoomRef.current * Math.exp(-event.deltaY * 0.001));
   };
 
   const onCanvasPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -802,22 +875,37 @@ export function ArchitectureWorkspace({ backend }: Props) {
     if (!canvas || !canvasContent || !surface || !viewport || !drag) return;
 
     const surfaceRect = surface.getBoundingClientRect();
-    const metrics = minimapMetrics(surface);
-    const maxLeft = metrics.offsetX + GRAPH_WIDTH * metrics.scale - viewport.offsetWidth;
-    const maxTop = metrics.offsetY + GRAPH_HEIGHT * metrics.scale - viewport.offsetHeight;
+    const navigationViewport = getNavigationViewport(canvas, rightRailRef.current, zoomToolbarRef.current);
+    const currentViewport = {
+      left:
+        (canvas.scrollLeft + navigationViewport.left - canvasContent.offsetLeft) /
+        zoomRef.current,
+      top:
+        (canvas.scrollTop + navigationViewport.top - canvasContent.offsetTop) /
+        zoomRef.current,
+      width: navigationViewport.width / zoomRef.current,
+      height: navigationViewport.height / zoomRef.current
+    };
+    const metrics = minimapMetrics(
+      surface,
+      canvasLayout.width,
+      canvasLayout.height,
+      currentViewport
+    );
+    const maxLeft = surface.clientWidth - viewport.offsetWidth;
+    const maxTop = surface.clientHeight - viewport.offsetHeight;
     const viewportLeft = clamp(
       clientX - surfaceRect.left - drag.offsetX,
-      metrics.offsetX,
-      Math.max(metrics.offsetX, maxLeft)
+      0,
+      Math.max(0, maxLeft)
     );
     const viewportTop = clamp(
       clientY - surfaceRect.top - drag.offsetY,
-      metrics.offsetY,
-      Math.max(metrics.offsetY, maxTop)
+      0,
+      Math.max(0, maxTop)
     );
     const graphLeft = (viewportLeft - metrics.offsetX) / metrics.scale;
     const graphTop = (viewportTop - metrics.offsetY) / metrics.scale;
-    const navigationViewport = getNavigationViewport(canvas, rightRailRef.current, zoomToolbarRef.current);
     canvas.scrollLeft = canvasContent.offsetLeft + graphLeft * zoomRef.current - navigationViewport.left;
     canvas.scrollTop = canvasContent.offsetTop + graphTop * zoomRef.current - navigationViewport.top;
     updateMinimapViewport();
@@ -851,15 +939,30 @@ export function ArchitectureWorkspace({ backend }: Props) {
           </button>
           <ScopeMenu
             addForm={addForm}
+            editingScopeId={editingScopeId}
             scopes={scopeView.scopes}
             systems={scopeView.systems}
             activeScopeId={activeScope?.id ?? null}
+            onDeleteScope={(scope) => setPendingDeleteScopeId(scope.id)}
+            onEditScope={(scope) => setEditingScopeId(scope.id)}
+            onRenameScope={(scope, name) => void renameScope(scope, name)}
             onSelectScope={selectScope}
             onShowAddSystem={() => setAddForm({ kind: "system" })}
             onShowAddFp={(systemId) => setAddForm({ kind: "fp", systemId })}
             onSubmitAddForm={submitAddForm}
           />
         </div>
+
+        {activeScope?.kind === "functional-subsystem" ? (
+          <SnapshotPicker
+            audits={availableAudits}
+            currentAudit={currentAudit}
+            open={openMenu === "snapshot"}
+            pickerRef={snapshotPickerRef}
+            onSelect={selectSnapshot}
+            onToggle={() => setOpenMenu(openMenu === "snapshot" ? null : "snapshot")}
+          />
+        ) : null}
 
         <div className="header__spacer" />
 
@@ -894,10 +997,9 @@ export function ArchitectureWorkspace({ backend }: Props) {
               currentAudit={currentAudit}
               repositoryMeta={repositoryMeta}
               repositoryName={repositoryName}
-              onChooseRepository={() => {
-                console.log("REPOSITORY CLICK");
-                void connectRepository();
-              }}
+              repositoryPath={repositoryPathDraft}
+              onRepositoryPathChange={setRepositoryPathDraft}
+              onSaveRepository={() => void saveRepositoryPath()}
               onCollapseProgress={() => {
                 setOpenMenu(null);
                 if (auditProgress >= 100) setAuditPanel("setup");
@@ -930,25 +1032,24 @@ export function ArchitectureWorkspace({ backend }: Props) {
             <MoreMenu
               canDeleteScope={canDeleteActiveScope}
               deleteDescriptor={deleteDescriptor}
-              layout={layout}
-              pendingDeleteScope={pendingDeleteScope}
               theme={theme}
-              onAcceptDelete={() => void deleteScope()}
-              onCancelDelete={() => setPendingDeleteScopeId(null)}
               onDelete={() => setPendingDeleteScopeId(activeScope?.id ?? null)}
-              onLayoutChange={setLayout}
               onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
             />
           </div>
         </div>
       </header>
 
+      {pendingDeleteScope ? (
+        <DeleteConfirmation
+          scope={pendingDeleteScope}
+          onAccept={() => void deleteScope()}
+          onCancel={() => setPendingDeleteScopeId(null)}
+        />
+      ) : null}
+
       <section className="workspace">
         <div className="stage">
-          <div className="scope-empty" aria-live="polite">
-            <div className="scope-empty__title">Архитектура ещё не построена</div>
-            <div className="scope-empty__text">Добавьте ФП или запустите аудит, чтобы наполнить выбранную область.</div>
-          </div>
           <div
             className="canvas"
             ref={canvasRef}
@@ -962,17 +1063,22 @@ export function ArchitectureWorkspace({ backend }: Props) {
             <div
               className="canvas-content"
               ref={canvasContentRef}
-              style={{ width: GRAPH_WIDTH * zoom, height: GRAPH_HEIGHT * zoom }}
+              style={{ width: canvasLayout.width * zoom, height: canvasLayout.height * zoom }}
             >
               <div
                 className={["canvas-inner", selectedNodeId ? "has-service-selection" : ""]
                   .filter(Boolean)
                   .join(" ")}
                 ref={canvasInnerRef}
-                style={{ transform: `translate3d(0, 0, 0) scale(${zoom})` }}
+                style={{
+                  width: canvasLayout.width,
+                  height: canvasLayout.height,
+                  transform: `translate3d(0, 0, 0) scale(${zoom})`
+                }}
               >
                 {activeSystem ? (
                   <SystemCanvas
+                    canvasLayout={canvasLayout}
                     connectionRoutes={connectionRoutes}
                     selectedEdgeId={selectedEdgeId}
                     selectedNodeId={selectedNodeId}
@@ -999,6 +1105,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
 
         <aside className="right-rail" ref={rightRailRef}>
           <Inspector
+            selectedEdgeDetail={selectedEdgeDetail}
             selectedEdgeId={selectedEdgeId}
             selectedNode={selectedNode}
             view={view}
@@ -1054,18 +1161,26 @@ export function ArchitectureWorkspace({ backend }: Props) {
 
 function ScopeMenu({
   addForm,
+  editingScopeId,
   scopes,
   systems,
   activeScopeId,
+  onDeleteScope,
+  onEditScope,
+  onRenameScope,
   onSelectScope,
   onShowAddFp,
   onShowAddSystem,
   onSubmitAddForm
 }: {
   addForm: AddFormState;
+  editingScopeId: string | null;
   scopes: ArchitectureScope[];
   systems: VisualSystem[];
   activeScopeId: string | null;
+  onDeleteScope: (scope: ArchitectureScope) => void;
+  onEditScope: (scope: ArchitectureScope) => void;
+  onRenameScope: (scope: ArchitectureScope, name: string) => void;
   onSelectScope: (scope: ArchitectureScope) => void;
   onShowAddFp: (systemId: string) => void;
   onShowAddSystem: () => void;
@@ -1084,8 +1199,12 @@ function ScopeMenu({
             {systemScope ? (
               <ScopeOption
                 active={systemScope.id === activeScopeId}
+                editing={systemScope.id === editingScopeId}
                 scope={systemScope}
                 type="АС"
+                onDeleteScope={onDeleteScope}
+                onEditScope={onEditScope}
+                onRenameScope={onRenameScope}
                 onSelectScope={onSelectScope}
               />
             ) : null}
@@ -1093,9 +1212,13 @@ function ScopeMenu({
               {childScopes.map((scope) => (
                 <ScopeOption
                   active={scope.id === activeScopeId}
+                  editing={scope.id === editingScopeId}
                   key={scope.id}
                   scope={scope}
                   type="ФП"
+                  onDeleteScope={onDeleteScope}
+                  onEditScope={onEditScope}
+                  onRenameScope={onRenameScope}
                   onSelectScope={onSelectScope}
                 />
               ))}
@@ -1127,27 +1250,81 @@ function ScopeMenu({
 
 function ScopeOption({
   active,
+  editing,
   scope,
   type,
+  onDeleteScope,
+  onEditScope,
+  onRenameScope,
   onSelectScope
 }: {
   active: boolean;
+  editing: boolean;
   scope: ArchitectureScope;
   type: string;
+  onDeleteScope: (scope: ArchitectureScope) => void;
+  onEditScope: (scope: ArchitectureScope) => void;
+  onRenameScope: (scope: ArchitectureScope, name: string) => void;
   onSelectScope: (scope: ArchitectureScope) => void;
 }) {
+  if (editing) {
+    return (
+      <form
+        className="scope-rename-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const input = event.currentTarget.elements.namedItem("scope-name");
+          if (!(input instanceof HTMLInputElement) || !input.value.trim()) return;
+          onRenameScope(scope, input.value.trim());
+        }}
+      >
+        <input
+          aria-label={`Новое название ${type}`}
+          autoFocus
+          defaultValue={scope.label}
+          maxLength={48}
+          name="scope-name"
+        />
+        <button aria-label="Сохранить название" type="submit">
+          <CheckIcon />
+        </button>
+      </form>
+    );
+  }
+
   return (
-    <button
-      className={["scope-option", active ? "is-active" : ""].filter(Boolean).join(" ")}
-      type="button"
-      role="menuitemradio"
-      aria-checked={active}
-      onClick={() => onSelectScope(scope)}
-    >
-      <span className="scope-option__type">{type}</span>
-      <span className="scope-option__name">{scope.label}</span>
-      <CheckIcon className="scope-option__check" />
-    </button>
+    <div className={["scope-option-row", active ? "is-active" : ""].filter(Boolean).join(" ")}>
+      <button
+        className="scope-option"
+        type="button"
+        role="menuitemradio"
+        aria-checked={active}
+        onClick={() => onSelectScope(scope)}
+      >
+        <span className="scope-option__type">{type}</span>
+        <span className="scope-option__name">{scope.label}</span>
+        <CheckIcon className="scope-option__check" />
+      </button>
+      <div className="scope-option__actions">
+        <button
+          aria-label={`Редактировать ${scope.label}`}
+          title="Редактировать"
+          type="button"
+          onClick={() => onEditScope(scope)}
+        >
+          <EditIcon />
+        </button>
+        <button
+          aria-label={`Удалить ${scope.label}`}
+          className="is-danger"
+          title="Удалить"
+          type="button"
+          onClick={() => onDeleteScope(scope)}
+        >
+          <TrashIcon />
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -1168,6 +1345,77 @@ function ScopeAddForm({
   );
 }
 
+function SnapshotPicker({
+  audits,
+  currentAudit,
+  open,
+  pickerRef,
+  onSelect,
+  onToggle
+}: {
+  audits: AuditResponse[];
+  currentAudit: AuditResponse | null;
+  open: boolean;
+  pickerRef: RefObject<HTMLDivElement>;
+  onSelect: (audit: AuditResponse) => void;
+  onToggle: () => void;
+}) {
+  const selectedAudit = currentAudit && SUCCESSFUL_AUDIT_STATUSES.has(currentAudit.status)
+    ? currentAudit
+    : audits[0] ?? null;
+
+  return (
+    <div className={["snapshot-picker", open ? "is-open" : ""].filter(Boolean).join(" ")} ref={pickerRef}>
+      <button
+        className="snapshot-trigger"
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={(event) => {
+          event.stopPropagation();
+          onToggle();
+        }}
+      >
+        <span className="snapshot-trigger__prefix">Snapshot</span>
+        <span className="snapshot-trigger__label">
+          {selectedAudit ? formatSnapshotDate(selectedAudit) : "Нет снимков"}
+        </span>
+        <ChevronIcon className="snapshot-trigger__chevron" />
+      </button>
+      <div className="snapshot-menu" role="menu" aria-label="Версия архитектуры">
+        <div className="snapshot-menu__head">Версии архитектуры</div>
+        {audits.length ? (
+          audits.map((audit, index) => (
+            <button
+              className={[
+                "snapshot-option",
+                selectedAudit?.audit_id === audit.audit_id ? "is-active" : ""
+              ].filter(Boolean).join(" ")}
+              key={audit.audit_id}
+              role="menuitemradio"
+              aria-checked={selectedAudit?.audit_id === audit.audit_id}
+              type="button"
+              onClick={() => onSelect(audit)}
+            >
+              <span>
+                <span className="snapshot-option__name">
+                  {index === 0 ? "Актуальная версия" : formatSnapshotDate(audit)}
+                </span>
+                <span className="snapshot-option__meta">
+                  {formatSnapshotDate(audit)} · {shortCommit(audit)}
+                </span>
+              </span>
+              <CheckIcon />
+            </button>
+          ))
+        ) : (
+          <div className="snapshot-menu__empty">Успешных аудитов пока нет</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function AuditMenu({
   activeAuditStep,
   activeScope,
@@ -1178,7 +1426,9 @@ function AuditMenu({
   currentAudit,
   repositoryMeta,
   repositoryName,
-  onChooseRepository,
+  repositoryPath,
+  onRepositoryPathChange,
+  onSaveRepository,
   onCollapseProgress,
   onStartAudit
 }: {
@@ -1191,7 +1441,9 @@ function AuditMenu({
   currentAudit: AuditResponse | null;
   repositoryMeta: string;
   repositoryName: string;
-  onChooseRepository: () => void;
+  repositoryPath: string;
+  onRepositoryPathChange: (value: string) => void;
+  onSaveRepository: () => void;
   onCollapseProgress: () => void;
   onStartAudit: () => void;
 }) {
@@ -1205,15 +1457,29 @@ function AuditMenu({
           <div className="audit-menu__eyebrow">Аудит архитектуры</div>
           <div className="audit-menu__title">{activeScope?.displayLabel ?? "Область не выбрана"}</div>
 
-          <div className="audit-menu__label">Репозиторий</div>
-          <button className="repository-picker" type="button" onClick={onChooseRepository}>
-            <FolderIcon />
-            <span>
-              <span className="repository-picker__name">{repositoryName}</span>
-              <span className="repository-picker__meta">{repositoryMeta}</span>
-            </span>
-            <ChevronRightIcon className="repository-picker__arrow" />
-          </button>
+          <form
+            className="repository-path-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              onSaveRepository();
+            }}
+          >
+            <label htmlFor="repository-path">Путь к репозиторию</label>
+            <div className="repository-path-form__field">
+              <FolderIcon />
+              <input
+                id="repository-path"
+                value={repositoryPath}
+                placeholder="C:\\projects\\functional-subsystem"
+                autoComplete="off"
+                onChange={(event) => onRepositoryPathChange(event.target.value)}
+              />
+            </div>
+            <div className="repository-path-form__footer">
+              <span title={repositoryMeta}>{repositoryName}</span>
+              <button type="submit">Сохранить путь</button>
+            </div>
+          </form>
           <button className="audit-run" type="button" disabled={!canStartAudit} onClick={onStartAudit}>
             Запустить аудит
           </button>
@@ -1261,112 +1527,82 @@ function AuditMenu({
 function MoreMenu({
   canDeleteScope,
   deleteDescriptor,
-  layout,
-  pendingDeleteScope,
   theme,
-  onAcceptDelete,
-  onCancelDelete,
   onDelete,
-  onLayoutChange,
   onToggleTheme
 }: {
   canDeleteScope: boolean;
   deleteDescriptor: string;
-  layout: LayoutMode;
-  pendingDeleteScope: ArchitectureScope | null;
   theme: ThemeName;
-  onAcceptDelete: () => void;
-  onCancelDelete: () => void;
   onDelete: () => void;
-  onLayoutChange: (layout: LayoutMode) => void;
   onToggleTheme: () => void;
 }) {
   return (
     <div className="more-menu" role="dialog" aria-label="Настройки отображения">
-      {pendingDeleteScope ? (
-        <div className="delete-confirm">
-          <div className="settings-title">Подтверждение</div>
-          <div className="delete-confirm__title">
-            Удалить {pendingDeleteScope.kind === "system" ? "АС" : "ФП"}?
-          </div>
-          <div className="delete-confirm__text">
-            Область <span className="delete-confirm__name">{pendingDeleteScope.label}</span> и её содержимое будут
-            удалены из текущей схемы.
-          </div>
-          <div className="delete-confirm__actions">
-            <button className="delete-cancel" type="button" onClick={onCancelDelete}>
-              Отмена
-            </button>
-            <button className="delete-accept" type="button" onClick={onAcceptDelete}>
-              Удалить
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div>
-          <div className="settings-title">Интерфейс</div>
-          <div className="settings-row">
-            <span>
-              <span className="settings-row__label">Тема интерфейса</span>
-              <span className="settings-row__meta">{theme === "dark" ? "Тёмная" : "Светлая"}</span>
-            </span>
-            <button
-              className="theme-switch"
-              type="button"
-              role="switch"
-              aria-checked={theme === "dark"}
-              aria-label={theme === "dark" ? "Выключить тёмную тему" : "Включить тёмную тему"}
-              onClick={onToggleTheme}
-            />
-          </div>
+      <div className="settings-title">Интерфейс</div>
+      <div className="settings-row">
+        <span>
+          <span className="settings-row__label">Тема интерфейса</span>
+          <span className="settings-row__meta">{theme === "dark" ? "Тёмная" : "Светлая"}</span>
+        </span>
+        <button
+          className="theme-switch"
+          type="button"
+          role="switch"
+          aria-checked={theme === "dark"}
+          aria-label={theme === "dark" ? "Выключить тёмную тему" : "Включить тёмную тему"}
+          onClick={onToggleTheme}
+        />
+      </div>
 
-          <div className="settings-divider" />
-          <div className="settings-title">Представление графа</div>
-          <div className="layout-options" role="radiogroup" aria-label="Режим отображения архитектуры">
-            <LayoutOption active={layout === "hierarchy"} layout="hierarchy" onLayoutChange={onLayoutChange} />
-            <LayoutOption active={layout === "horizontal"} layout="horizontal" onLayoutChange={onLayoutChange} />
-          </div>
-
-          <div className="settings-divider" />
-          <button className="settings-delete" type="button" disabled={!canDeleteScope} onClick={onDelete}>
-            <TrashIcon />
-            <span className="settings-delete__copy">
-              <span className="settings-delete__title">Удалить {deleteDescriptor}</span>
-              <span className="settings-delete__meta">
-                {canDeleteScope ? "Потребуется подтверждение" : "Служебная группировка отображения"}
-              </span>
-            </span>
-          </button>
-        </div>
-      )}
+      <div className="settings-divider" />
+      <button className="settings-delete" type="button" disabled={!canDeleteScope} onClick={onDelete}>
+        <TrashIcon />
+        <span className="settings-delete__copy">
+          <span className="settings-delete__title">Удалить {deleteDescriptor}</span>
+          <span className="settings-delete__meta">Потребуется подтверждение</span>
+        </span>
+      </button>
     </div>
   );
 }
 
-function LayoutOption({
-  active,
-  layout,
-  onLayoutChange
+function DeleteConfirmation({
+  scope,
+  onAccept,
+  onCancel
 }: {
-  active: boolean;
-  layout: LayoutMode;
-  onLayoutChange: (layout: LayoutMode) => void;
+  scope: ArchitectureScope;
+  onAccept: () => void;
+  onCancel: () => void;
 }) {
   return (
-    <button
-      className={["layout-option", active ? "is-active" : ""].filter(Boolean).join(" ")}
-      type="button"
-      role="radio"
-      aria-checked={active}
-      onClick={() => onLayoutChange(layout)}
-    >
-      {layout === "hierarchy" ? <HierarchyPreviewIcon /> : <HorizontalPreviewIcon />}
-      <span className="layout-option__name">{layout === "hierarchy" ? "Иерархия" : "По уровням"}</span>
-    </button>
+    <div className="confirmation-backdrop" role="presentation" onPointerDown={onCancel}>
+      <div
+        className="delete-confirm panel"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="delete-confirm-title"
+        onPointerDown={(event) => event.stopPropagation()}
+      >
+        <div className="settings-title">Подтверждение</div>
+        <div className="delete-confirm__title" id="delete-confirm-title">
+          Удалить {scope.kind === "system" ? "АС" : "ФП"}?
+        </div>
+        <div className="delete-confirm__text">
+          <span className="delete-confirm__name">{scope.label}</span> и все связанные данные будут удалены.
+        </div>
+        <div className="delete-confirm__actions">
+          <button className="delete-cancel" type="button" onClick={onCancel}>Отмена</button>
+          <button className="delete-accept" type="button" onClick={onAccept}>Удалить</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
 function SystemCanvas({
+  canvasLayout,
   connectionRoutes,
   selectedEdgeId,
   selectedNodeId,
@@ -1375,6 +1611,7 @@ function SystemCanvas({
   onSelectEdge,
   onSelectNode
 }: {
+  canvasLayout: CanvasLayout;
   connectionRoutes: Record<string, ConnectionRoute>;
   selectedEdgeId: string | null;
   selectedNodeId: string | null;
@@ -1393,16 +1630,16 @@ function SystemCanvas({
 
   return (
     <>
-      <section className="boundary system" data-boundary={system.id}>
+      <section className="boundary system" data-boundary={system.id} style={canvasLayout.system}>
         <div className="system__head">
           <div className="system__eyebrow">АС</div>
           <div className="system__title">{system.label}</div>
-          <div className="system__meta">{system.meta}</div>
         </div>
         {system.subsystems.map((subsystem) => (
           <FunctionalSubsystemView
             highlightedNodeIds={highlightedNodeIds}
             key={subsystem.id}
+            layout={canvasLayout}
             relatedNodeIds={relatedNodeIds}
             selectedPortsByNodeId={selectedPortsByNodeId}
             selectedNodeId={selectedNodeId}
@@ -1410,19 +1647,14 @@ function SystemCanvas({
             onSelectNode={onSelectNode}
           />
         ))}
-        {system.eventNodes.map((node) => (
-          <GraphNodeButton
-            highlightedNodeIds={highlightedNodeIds}
-            key={node.id}
-            node={node}
-            relatedNodeIds={relatedNodeIds}
-            selectedPort={selectedPortsByNodeId.get(node.id) ?? null}
-            selectedNodeId={selectedNodeId}
-            onSelectNode={onSelectNode}
-          />
-        ))}
       </section>
-      <svg className="relations" viewBox={`0 0 ${GRAPH_WIDTH} ${GRAPH_HEIGHT}`} aria-hidden="true">
+      <svg
+        className="relations"
+        width={canvasLayout.width}
+        height={canvasLayout.height}
+        viewBox={`0 0 ${canvasLayout.width} ${canvasLayout.height}`}
+        aria-hidden="true"
+      >
         <defs>
           <marker id="arrow-green" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0 0L8 4L0 8Z" fill="var(--green)" />
@@ -1482,6 +1714,7 @@ function SystemCanvas({
 
 function FunctionalSubsystemView({
   highlightedNodeIds,
+  layout,
   relatedNodeIds,
   selectedPortsByNodeId,
   selectedNodeId,
@@ -1489,6 +1722,7 @@ function FunctionalSubsystemView({
   onSelectNode
 }: {
   highlightedNodeIds: Set<string>;
+  layout: CanvasLayout;
   relatedNodeIds: Set<string>;
   selectedPortsByNodeId: Map<string, PortSide>;
   selectedNodeId: string | null;
@@ -1496,101 +1730,22 @@ function FunctionalSubsystemView({
   onSelectNode: (nodeId: string) => void;
 }) {
   return (
-    <section className={`boundary ${subsystem.className}`} data-boundary={subsystem.id}>
-      <div className="boundary__label">ФП · {subsystem.label}</div>
-      {subsystem.modules.map((module) => (
-        <ModuleView
-          highlightedNodeIds={highlightedNodeIds}
-          key={module.id}
-          module={module}
-          relatedNodeIds={relatedNodeIds}
-          selectedPortsByNodeId={selectedPortsByNodeId}
-          selectedNodeId={selectedNodeId}
-          onSelectNode={onSelectNode}
-        />
-      ))}
+    <section
+      className="boundary functional-subsystem"
+      data-boundary={subsystem.id}
+      style={layout.subsystems.get(subsystem.id)}
+    >
+      <div className="boundary__label">
+        <span>ФП</span>
+        <strong>{subsystem.label}</strong>
+      </div>
       {subsystem.services.map((node) => (
         <GraphNodeButton
           highlightedNodeIds={highlightedNodeIds}
           key={node.id}
           node={node}
-          relatedNodeIds={relatedNodeIds}
-          selectedPort={selectedPortsByNodeId.get(node.id) ?? null}
-          selectedNodeId={selectedNodeId}
-          onSelectNode={onSelectNode}
-        />
-      ))}
-    </section>
-  );
-}
-
-function ModuleView({
-  highlightedNodeIds,
-  module,
-  relatedNodeIds,
-  selectedPortsByNodeId,
-  selectedNodeId,
-  onSelectNode
-}: {
-  highlightedNodeIds: Set<string>;
-  module: VisualModule;
-  relatedNodeIds: Set<string>;
-  selectedPortsByNodeId: Map<string, PortSide>;
-  selectedNodeId: string | null;
-  onSelectNode: (nodeId: string) => void;
-}) {
-  return (
-    <section className={`boundary ${module.className}`} data-boundary={module.id}>
-      <div className="boundary__label">МОДУЛЬ · {module.label}</div>
-      {module.submodules.map((submodule) => (
-        <SubmoduleView
-          highlightedNodeIds={highlightedNodeIds}
-          key={submodule.id}
-          relatedNodeIds={relatedNodeIds}
-          selectedPortsByNodeId={selectedPortsByNodeId}
-          selectedNodeId={selectedNodeId}
-          submodule={submodule}
-          onSelectNode={onSelectNode}
-        />
-      ))}
-      {module.services.map((node) => (
-        <GraphNodeButton
-          highlightedNodeIds={highlightedNodeIds}
-          key={node.id}
-          node={node}
-          relatedNodeIds={relatedNodeIds}
-          selectedPort={selectedPortsByNodeId.get(node.id) ?? null}
-          selectedNodeId={selectedNodeId}
-          onSelectNode={onSelectNode}
-        />
-      ))}
-    </section>
-  );
-}
-
-function SubmoduleView({
-  highlightedNodeIds,
-  relatedNodeIds,
-  selectedPortsByNodeId,
-  selectedNodeId,
-  submodule,
-  onSelectNode
-}: {
-  highlightedNodeIds: Set<string>;
-  relatedNodeIds: Set<string>;
-  selectedPortsByNodeId: Map<string, PortSide>;
-  selectedNodeId: string | null;
-  submodule: VisualSubmodule;
-  onSelectNode: (nodeId: string) => void;
-}) {
-  return (
-    <section className={`boundary submodule ${submodule.className}`} data-boundary={submodule.id}>
-      <div className="boundary__label">ПОДМОДУЛЬ · {submodule.label}</div>
-      {submodule.services.map((node) => (
-        <GraphNodeButton
-          highlightedNodeIds={highlightedNodeIds}
-          key={node.id}
-          node={node}
+          position={layout.nodes.get(node.id)}
+          ports={layout.portsByNodeId.get(node.id) ?? []}
           relatedNodeIds={relatedNodeIds}
           selectedPort={selectedPortsByNodeId.get(node.id) ?? null}
           selectedNodeId={selectedNodeId}
@@ -1604,6 +1759,8 @@ function SubmoduleView({
 function GraphNodeButton({
   highlightedNodeIds,
   node,
+  position,
+  ports,
   relatedNodeIds,
   selectedPort,
   selectedNodeId,
@@ -1611,6 +1768,8 @@ function GraphNodeButton({
 }: {
   highlightedNodeIds: Set<string>;
   node: VisualNode;
+  position: CanvasRect | undefined;
+  ports: PortSide[];
   relatedNodeIds: Set<string>;
   selectedPort: PortSide | null;
   selectedNodeId: string | null;
@@ -1629,7 +1788,7 @@ function GraphNodeButton({
     <button
       className={className}
       data-node={node.id}
-      style={node.position}
+      style={position}
       type="button"
       onClick={() => onSelectNode(node.id)}
       onPointerDown={(event) => {
@@ -1637,7 +1796,7 @@ function GraphNodeButton({
       }}
     >
       {node.name}
-      {node.ports.map((port) => (
+      {ports.map((port) => (
         <i
           className={["port", `port--${port}`, selectedPort === port ? "is-connection-selected" : ""]
             .filter(Boolean)
@@ -1651,11 +1810,13 @@ function GraphNodeButton({
 }
 
 function Inspector({
+  selectedEdgeDetail,
   selectedEdgeId,
   selectedNode,
   view,
   onSelectEdge
 }: {
+  selectedEdgeDetail: GraphEdgeDetailResponse | null;
   selectedEdgeId: string | null;
   selectedNode: VisualNode | null;
   view: ArchitectureViewModel;
@@ -1666,38 +1827,75 @@ function Inspector({
         (edge) => edge.sourceNodeId === selectedNode.id || edge.targetNodeId === selectedNode.id
       )
     : [];
+  const selectedEdge = selectedEdgeId
+    ? view.relationEdges.find((edge) => edge.id === selectedEdgeId) ?? null
+    : null;
+  const selectedEdgeTitle = selectedEdge
+    ? `${view.nodeById.get(selectedEdge.sourceNodeId)?.name ?? selectedEdge.sourceNodeId} → ${
+        view.nodeById.get(selectedEdge.targetNodeId)?.name ?? selectedEdge.targetNodeId
+      }`
+    : "Связь не выбрана";
   const hierarchy = selectedNode ? view.hierarchyLinesByNodeId.get(selectedNode.id) ?? [] : [];
 
   return (
-    <section className={["panel inspector", selectedNode ? "" : "is-hidden"].filter(Boolean).join(" ")}>
-      <div className="overline">{selectedNode?.kind === "event" ? "Выбранная точка обмена" : "Выбранный сервис"}</div>
+    <section
+      className={["panel inspector", selectedNode || selectedEdge ? "" : "is-hidden"]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      <div className="overline">
+        {selectedNode
+          ? selectedNode.kind === "event"
+            ? "Выбранная точка обмена"
+            : "Выбранный сервис"
+          : "Выбранная связь"}
+      </div>
       <div className="inspector__title-row">
-        <div className="inspector__title">{selectedNode?.name ?? "Сервис не выбран"}</div>
-        <span className="badge">{selectedNode ? nodeTypeLabel(selectedNode.nodeType).toLowerCase() : "service"}</span>
+        <div className="inspector__title">{selectedNode?.name ?? selectedEdgeTitle}</div>
+        <span className="badge">
+          {selectedNode
+            ? nodeTypeLabel(selectedNode.nodeType).toLowerCase()
+            : selectedEdge?.protocolLabel ?? "connection"}
+        </span>
       </div>
-      <div className="section-title">Иерархия</div>
-      <div className="hierarchy">
-        {hierarchy.map((line, index) => (
-          <HierarchyTextLine index={index} key={`${line.text}-${index}`} line={line} />
-        ))}
-      </div>
-      <div className="section-title">Связи</div>
-      <div className="connection-list">
-        {selectedNode && connections.length ? (
-          connections.map((edge) => (
-            <ConnectionItem
-              active={edge.id === selectedEdgeId}
-              edge={edge}
-              key={edge.id}
-              otherNode={otherEndpoint(edge, selectedNode.id, view)}
-              outgoing={edge.sourceNodeId === selectedNode.id}
-              onSelectEdge={onSelectEdge}
-            />
-          ))
-        ) : (
-          <div className="connection-list__empty">Связи не найдены</div>
-        )}
-      </div>
+      {selectedNode ? (
+        <>
+          <div className="section-title">Иерархия</div>
+          <div className="hierarchy">
+            {hierarchy.map((line, index) => (
+              <HierarchyTextLine index={index} key={`${line.text}-${index}`} line={line} />
+            ))}
+          </div>
+          <div className="section-title">Связи</div>
+          <div className="connection-list">
+            {connections.length ? (
+              connections.map((edge) => (
+                <ConnectionItem
+                  active={edge.id === selectedEdgeId}
+                  edge={edge}
+                  key={edge.id}
+                  otherNode={otherEndpoint(edge, selectedNode.id, view)}
+                  outgoing={edge.sourceNodeId === selectedNode.id}
+                  onSelectEdge={onSelectEdge}
+                />
+              ))
+            ) : (
+              <div className="connection-list__empty">Связи не найдены</div>
+            )}
+          </div>
+        </>
+      ) : null}
+      {selectedEdgeId ? (
+        <div className="connection-contract" aria-live="polite">
+          <div className="connection-contract__label">Контракт взаимодействия</div>
+          <div className="connection-contract__value">
+            {selectedEdgeDetail?.contract?.trim() || "Контракт не указан"}
+          </div>
+          {selectedEdgeDetail?.protocol ? (
+            <div className="connection-contract__meta">{selectedEdgeDetail.protocol}</div>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -1807,18 +2005,42 @@ function getBaseRect(element: HTMLElement, root: HTMLElement): BoxRect {
   };
 }
 
-function minimapMetrics(surface: HTMLElement) {
+function minimapMetrics(
+  surface: HTMLElement,
+  graphWidth: number,
+  graphHeight: number,
+  viewport?: MiniViewport
+) {
   const width = surface.clientWidth;
   const height = surface.clientHeight;
   const padding = 9;
-  const scale = Math.min((width - padding * 2) / GRAPH_WIDTH, (height - padding * 2) / GRAPH_HEIGHT);
+  const graphCenterX = graphWidth / 2;
+  const graphCenterY = graphHeight / 2;
+  const horizontalExtent = viewport
+    ? Math.max(
+        graphCenterX,
+        Math.abs(viewport.left - graphCenterX),
+        Math.abs(viewport.left + viewport.width - graphCenterX)
+      )
+    : graphCenterX;
+  const verticalExtent = viewport
+    ? Math.max(
+        graphCenterY,
+        Math.abs(viewport.top - graphCenterY),
+        Math.abs(viewport.top + viewport.height - graphCenterY)
+      )
+    : graphCenterY;
+  const scale = Math.min(
+    (width - padding * 2) / Math.max(1, horizontalExtent * 2),
+    (height - padding * 2) / Math.max(1, verticalExtent * 2)
+  );
   return {
     width,
     height,
     padding,
     scale,
-    offsetX: (width - GRAPH_WIDTH * scale) / 2,
-    offsetY: (height - GRAPH_HEIGHT * scale) / 2
+    offsetX: width / 2 - graphCenterX * scale,
+    offsetY: height / 2 - graphCenterY * scale
   };
 }
 
@@ -1893,6 +2115,21 @@ function auditStatusLabel(status: string | undefined): string {
   return labels[status ?? ""] ?? "Подготовка аудита";
 }
 
+function formatSnapshotDate(audit: AuditResponse): string {
+  const timestamp = audit.completed_at ?? audit.created_at;
+  return new Intl.DateTimeFormat("ru-RU", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit"
+  }).format(new Date(timestamp));
+}
+
+function shortCommit(audit: AuditResponse): string {
+  const commit = audit.repository_state.commit_sha;
+  return commit ? commit.slice(0, 8) : "local";
+}
+
 function idempotencyKey(): string {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
   return `audit-${Math.random().toString(36).slice(2)}`;
@@ -1900,10 +2137,6 @@ function idempotencyKey(): string {
 
 function readTheme(): ThemeName {
   return readStorage("architecture-theme", "dark") === "light" ? "light" : "dark";
-}
-
-function readLayout(): LayoutMode {
-  return readStorage("architecture-layout", "hierarchy") === "horizontal" ? "horizontal" : "hierarchy";
 }
 
 function readStorage(key: string, fallback: string): string {
@@ -1974,6 +2207,15 @@ function TrashIcon() {
   );
 }
 
+function EditIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="m5 16.5-.8 3.3 3.3-.8L18.2 8.3l-2.5-2.5L5 16.5Z" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" />
+      <path d="m14.8 6.7 2.5 2.5" stroke="currentColor" strokeWidth="1.5" />
+    </svg>
+  );
+}
+
 function ChevronIcon({ className }: { className: string }) {
   return (
     <svg className={className} viewBox="0 0 20 20" fill="none" aria-hidden="true">
@@ -1982,15 +2224,7 @@ function ChevronIcon({ className }: { className: string }) {
   );
 }
 
-function ChevronRightIcon({ className }: { className: string }) {
-  return (
-    <svg className={className} viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <path d="M6 4.5 9.5 8 6 11.5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.4" />
-    </svg>
-  );
-}
-
-function CheckIcon({ className }: { className: string }) {
+function CheckIcon({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 18 18" fill="none" aria-hidden="true">
       <path d="m5 9 2.5 2.5L13 6" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.7" />
@@ -2020,29 +2254,6 @@ function RelationIcon() {
       <circle cx="6" cy="9" r="4" fill="var(--surface)" stroke="currentColor" strokeWidth="1.8" />
       <path d="M10 9H23" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
       <circle cx="26" cy="9" r="4" fill="var(--surface)" stroke="currentColor" strokeWidth="1.8" />
-    </svg>
-  );
-}
-
-function HierarchyPreviewIcon() {
-  return (
-    <svg className="layout-option__preview" viewBox="0 0 120 42" fill="none" aria-hidden="true">
-      <rect x="3" y="3" width="114" height="36" rx="10" stroke="currentColor" opacity=".45" />
-      <rect x="12" y="11" width="45" height="20" rx="6" stroke="currentColor" />
-      <rect x="64" y="11" width="44" height="20" rx="6" stroke="currentColor" />
-      <rect x="18" y="17" width="15" height="8" rx="4" fill="currentColor" opacity=".55" />
-      <rect x="37" y="17" width="14" height="8" rx="4" fill="currentColor" opacity=".55" />
-      <rect x="71" y="17" width="29" height="8" rx="4" fill="currentColor" opacity=".55" />
-    </svg>
-  );
-}
-
-function HorizontalPreviewIcon() {
-  return (
-    <svg className="layout-option__preview" viewBox="0 0 120 42" fill="none" aria-hidden="true">
-      <rect x="4" y="4" width="112" height="14" rx="5" stroke="currentColor" />
-      <rect x="15" y="24" width="90" height="14" rx="5" stroke="currentColor" opacity=".62" />
-      <path d="M16 11h17M41 11h17M66 11h17M91 11h13M27 31h17M52 31h17M77 31h16" stroke="currentColor" strokeLinecap="round" strokeWidth="4" opacity=".55" />
     </svg>
   );
 }

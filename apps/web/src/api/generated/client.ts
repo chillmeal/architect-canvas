@@ -57,6 +57,10 @@ export interface AutomatedSystemCreateRequest {
   "name": string;
 }
 
+export interface AutomatedSystemPatchRequest {
+  "name": string;
+}
+
 export interface AutomatedSystemResponse {
   "automated_system_id": string;
   "created_at": string;
@@ -204,6 +208,11 @@ export interface HealthResponse {
   "status": string;
 }
 
+export interface LocalDirectoryPickerResponse {
+  "repository_path": string | null;
+  "supported": boolean;
+}
+
 export type OverrideOperation = "ADD_NODE" | "UPDATE_NODE" | "MOVE_NODE" | "SUPPRESS_NODE" | "RESTORE_NODE" | "ADD_EDGE" | "UPDATE_EDGE" | "SUPPRESS_EDGE" | "RESTORE_EDGE";
 
 export interface ProjectCreateRequest {
@@ -268,6 +277,7 @@ export type ApiPath =
   | "/api/v1/automated-systems"
   | "/api/v1/automated-systems/{system_id}"
   | "/api/v1/automated-systems/{system_id}"
+  | "/api/v1/automated-systems/{system_id}"
   | "/api/v1/automated-systems/{system_id}/functional-subsystems"
   | "/api/v1/automated-systems/{system_id}/functional-subsystems"
   | "/api/v1/functional-subsystems/{fp_id}"
@@ -278,6 +288,7 @@ export type ApiPath =
   | "/api/v1/graphs/{graph_id}/revisions"
   | "/api/v1/graphs/{graph_id}/revisions"
   | "/api/v1/health"
+  | "/api/v1/local-directory-picker"
   | "/api/v1/projects"
   | "/api/v1/projects"
   | "/api/v1/projects/{project_id}"
@@ -302,6 +313,7 @@ export type ApiMethod =
   | "POST"
   | "DELETE"
   | "GET"
+  | "PATCH"
   | "GET"
   | "POST"
   | "DELETE"
@@ -312,6 +324,7 @@ export type ApiMethod =
   | "GET"
   | "POST"
   | "GET"
+  | "POST"
   | "GET"
   | "POST"
   | "DELETE"
@@ -336,6 +349,7 @@ export type ApiOperationId =
   | "create_automated_system_api_v1_automated_systems_post"
   | "delete_automated_system_api_v1_automated_systems__system_id__delete"
   | "get_automated_system_api_v1_automated_systems__system_id__get"
+  | "patch_automated_system_api_v1_automated_systems__system_id__patch"
   | "list_functional_subsystems_api_v1_automated_systems__system_id__functional_subsystems_get"
   | "create_functional_subsystem_api_v1_automated_systems__system_id__functional_subsystems_post"
   | "delete_functional_subsystem_api_v1_functional_subsystems__fp_id__delete"
@@ -346,6 +360,7 @@ export type ApiOperationId =
   | "list_graph_revisions_api_v1_graphs__graph_id__revisions_get"
   | "create_graph_revision_api_v1_graphs__graph_id__revisions_post"
   | "get_health_api_v1_health_get"
+  | "pick_local_directory_api_v1_local_directory_picker_post"
   | "list_projects_api_v1_projects_get"
   | "create_project_api_v1_projects_post"
   | "archive_project_api_v1_projects__project_id__delete"
@@ -370,6 +385,7 @@ export const API_OPERATIONS = {
   "create_automated_system_api_v1_automated_systems_post": { method: "POST", path: "/api/v1/automated-systems" },
   "delete_automated_system_api_v1_automated_systems__system_id__delete": { method: "DELETE", path: "/api/v1/automated-systems/{system_id}" },
   "get_automated_system_api_v1_automated_systems__system_id__get": { method: "GET", path: "/api/v1/automated-systems/{system_id}" },
+  "patch_automated_system_api_v1_automated_systems__system_id__patch": { method: "PATCH", path: "/api/v1/automated-systems/{system_id}" },
   "list_functional_subsystems_api_v1_automated_systems__system_id__functional_subsystems_get": { method: "GET", path: "/api/v1/automated-systems/{system_id}/functional-subsystems" },
   "create_functional_subsystem_api_v1_automated_systems__system_id__functional_subsystems_post": { method: "POST", path: "/api/v1/automated-systems/{system_id}/functional-subsystems" },
   "delete_functional_subsystem_api_v1_functional_subsystems__fp_id__delete": { method: "DELETE", path: "/api/v1/functional-subsystems/{fp_id}" },
@@ -380,6 +396,7 @@ export const API_OPERATIONS = {
   "list_graph_revisions_api_v1_graphs__graph_id__revisions_get": { method: "GET", path: "/api/v1/graphs/{graph_id}/revisions" },
   "create_graph_revision_api_v1_graphs__graph_id__revisions_post": { method: "POST", path: "/api/v1/graphs/{graph_id}/revisions" },
   "get_health_api_v1_health_get": { method: "GET", path: "/api/v1/health" },
+  "pick_local_directory_api_v1_local_directory_picker_post": { method: "POST", path: "/api/v1/local-directory-picker" },
   "list_projects_api_v1_projects_get": { method: "GET", path: "/api/v1/projects" },
   "create_project_api_v1_projects_post": { method: "POST", path: "/api/v1/projects" },
   "archive_project_api_v1_projects__project_id__delete": { method: "DELETE", path: "/api/v1/projects/{project_id}" },
@@ -514,6 +531,16 @@ export class ApiClient {
     );
   }
 
+  async patch_automated_system_api_v1_automated_systems__system_id__patch(
+    options: ApiRequestOptions<AutomatedSystemPatchRequest> = {},
+  ): Promise<AutomatedSystemResponse> {
+    return this.request(
+      "PATCH",
+      "/api/v1/automated-systems/{system_id}",
+      options,
+    );
+  }
+
   async list_functional_subsystems_api_v1_automated_systems__system_id__functional_subsystems_get(
     options: ApiRequestOptions<never> = {},
   ): Promise<FunctionalSubsystemResponse[]> {
@@ -610,6 +637,16 @@ export class ApiClient {
     return this.request(
       "GET",
       "/api/v1/health",
+      options,
+    );
+  }
+
+  async pick_local_directory_api_v1_local_directory_picker_post(
+    options: ApiRequestOptions<never> = {},
+  ): Promise<LocalDirectoryPickerResponse> {
+    return this.request(
+      "POST",
+      "/api/v1/local-directory-picker",
       options,
     );
   }

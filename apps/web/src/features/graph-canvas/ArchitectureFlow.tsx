@@ -63,14 +63,7 @@ export function ArchitectureFlow({
   );
 
   if (!projection) {
-    return (
-      <div className="scope-empty" aria-live="polite">
-        <div className="scope-empty__title">Архитектура ещё не построена</div>
-        <div className="scope-empty__text">
-          Создайте проект или запустите аудит, чтобы получить graph projection.
-        </div>
-      </div>
-    );
+    return null;
   }
 
   return (

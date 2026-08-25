@@ -245,6 +245,22 @@
         "title": "AutomatedSystemCreateRequest",
         "type": "object"
       },
+      "AutomatedSystemPatchRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "AutomatedSystemPatchRequest",
+        "type": "object"
+      },
       "AutomatedSystemResponse": {
         "properties": {
           "automated_system_id": {
@@ -1079,6 +1095,31 @@
         "title": "HealthResponse",
         "type": "object"
       },
+      "LocalDirectoryPickerResponse": {
+        "properties": {
+          "repository_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repository Path"
+          },
+          "supported": {
+            "title": "Supported",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "repository_path",
+          "supported"
+        ],
+        "title": "LocalDirectoryPickerResponse",
+        "type": "object"
+      },
       "OverrideOperation": {
         "enum": [
           "ADD_NODE",
@@ -1905,6 +1946,56 @@
         "tags": [
           "architecture-scopes"
         ]
+      },
+      "patch": {
+        "operationId": "patch_automated_system_api_v1_automated_systems__system_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "system_id",
+            "required": true,
+            "schema": {
+              "title": "System Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomatedSystemPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomatedSystemResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Automated System",
+        "tags": [
+          "architecture-scopes"
+        ]
       }
     },
     "/api/v1/automated-systems/{system_id}/functional-subsystems": {
@@ -2360,6 +2451,27 @@
         "summary": "Get Health",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/api/v1/local-directory-picker": {
+      "post": {
+        "operationId": "pick_local_directory_api_v1_local_directory_picker_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocalDirectoryPickerResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Pick Local Directory",
+        "tags": [
+          "architecture-scopes"
         ]
       }
     },

@@ -2,10 +2,19 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { App } from "../src/app/App";
-import type { ArchitectureBackend } from "../src/api/architectureClient";
-import type { GraphProjectionResponse } from "../src/api/client";
+import type {
+  ArchitectureBackend,
+  AutomatedSystemResponse,
+  FunctionalSubsystemResponse
+} from "../src/api/architectureClient";
+import type { AuditResponse, GraphProjectionResponse } from "../src/api/client";
 import { buildConnectionRoute } from "../src/features/architecture-workspace/connectionRouting";
 import { buildArchitectureView } from "../src/features/architecture-workspace/model";
+import { buildCanvasLayout } from "../src/features/architecture-workspace/canvasLayout";
+import {
+  buildCanvasProjection,
+  buildDomainScopeProjection
+} from "../src/features/architecture-workspace/domainProjection";
 import { buildFlowGraph } from "../src/features/graph-canvas/graphLayout";
 
 describe("App", () => {
@@ -16,7 +25,7 @@ describe("App", () => {
 
     expect(screen.getByRole("main", { name: "Архитектура" })).toBeInTheDocument();
     expect(screen.queryByTitle("Архитектура")).not.toBeInTheDocument();
-    expect(screen.getAllByText("Architecture").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Архитектура ещё не построена")).not.toBeInTheDocument();
 
     await waitFor(() => expect(backend.health).toHaveBeenCalled());
   });
@@ -54,6 +63,109 @@ describe("App", () => {
     ).not.toBeInTheDocument();
 
     expect(document.body).toHaveAttribute("data-architecture-scope", "empty");
+  });
+
+  it("loads only successful snapshots and selects the newest one", async () => {
+    const backend = createBackend({
+      listAutomatedSystems: vi.fn(async () => [automatedSystemFixture]),
+      listFunctionalSubsystems: vi.fn(async () => [functionalSubsystemFixture]),
+      listProjectAudits: vi.fn(async () => [
+        auditFixture("audit-old", "COMPLETED", "2026-08-20T10:00:00Z", "bbbbbbbb"),
+        auditFixture("audit-failed", "FAILED", "2026-08-25T10:00:00Z", "ffffffff"),
+        auditFixture("audit-latest", "COMPLETED_WITH_WARNINGS", "2026-08-24T10:00:00Z", "aaaaaaaa")
+      ])
+    });
+
+    render(<App backend={backend} />);
+
+    await waitFor(() =>
+      expect(backend.getAuditGraph).toHaveBeenCalledWith(
+        "audit-latest",
+        null,
+        expect.objectContaining({ signal: expect.any(AbortSignal) })
+      )
+    );
+
+    fireEvent.click(screen.getByText("Snapshot").closest("button")!);
+
+    expect(screen.getByText(/aaaaaaaa/)).toBeInTheDocument();
+    expect(screen.getByText(/bbbbbbbb/)).toBeInTheDocument();
+    expect(screen.queryByText(/ffffffff/)).not.toBeInTheDocument();
+  });
+
+  it("shows the interaction contract when a canvas edge is selected directly", async () => {
+    const backend = createBackend({
+      listAutomatedSystems: vi.fn(async () => [automatedSystemFixture]),
+      listFunctionalSubsystems: vi.fn(async () => [functionalSubsystemFixture]),
+      listProjectAudits: vi.fn(async () => [
+        auditFixture("audit-1", "COMPLETED", "2026-08-24T10:00:00Z", "aaaaaaaa")
+      ]),
+      getGraphEdge: vi.fn(async () => ({
+        edge_id: "sync-1",
+        source_node_id: "service-1",
+        target_node_id: "service-2",
+        edge_type: "SYNC_CALL",
+        origin: "INFERRED",
+        validation_state: "CONFIRMED",
+        confidence: 0.88,
+        protocol: "HTTP/REST",
+        contract: "POST /payments",
+        metadata: {},
+        evidence: [],
+        validation_record: null
+      }))
+    });
+
+    const { container } = render(<App backend={backend} />);
+    await waitFor(() => expect(container.querySelector(".relation-hitbox")).not.toBeNull());
+
+    fireEvent.click(container.querySelector(".relation-hitbox")!);
+
+    await waitFor(() => expect(screen.getByText("POST /payments")).toBeInTheDocument());
+    expect(screen.getByText("Orders API → Billing API")).toBeInTheDocument();
+    expect(screen.getByText("HTTP/REST")).toBeInTheDocument();
+    expect(backend.getGraphEdge).toHaveBeenCalledWith("snapshot-1", "sync-1");
+  });
+
+  it("persists scope creation, rename and confirmed deletion through the backend", async () => {
+    const backend = createBackend({
+      listAutomatedSystems: vi.fn(async () => [automatedSystemFixture]),
+      listFunctionalSubsystems: vi.fn(async () => [functionalSubsystemFixture]),
+      updateFunctionalSubsystem: vi.fn(async (_fpId, request) => ({
+        ...functionalSubsystemFixture,
+        name: request.name ?? functionalSubsystemFixture.name
+      }))
+    });
+
+    render(<App backend={backend} />);
+    await waitFor(() => expect(screen.getAllByText("Core / Payments")).toHaveLength(2));
+
+    fireEvent.click(screen.getByRole("button", { name: "Редактировать Payments" }));
+    const renameInput = screen.getByRole("textbox", { name: "Новое название ФП" });
+    fireEvent.change(renameInput, { target: { value: "Payments 2" } });
+    fireEvent.submit(renameInput.closest("form")!);
+    await waitFor(() =>
+      expect(backend.updateFunctionalSubsystem).toHaveBeenCalledWith(
+        "fp-1",
+        { name: "Payments 2" }
+      )
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Удалить Payments" }));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
+    await waitFor(() => expect(backend.deleteFunctionalSubsystem).toHaveBeenCalledWith("fp-1"));
+
+    fireEvent.click(screen.getByRole("button", { name: /Добавить АС/ }));
+    const addInput = screen.getByRole("textbox", { name: "Название АС" });
+    fireEvent.change(addInput, { target: { value: "New AS" } });
+    fireEvent.submit(addInput.closest("form")!);
+    await waitFor(() =>
+      expect(backend.createAutomatedSystem).toHaveBeenCalledWith(
+        "New AS",
+        expect.any(String)
+      )
+    );
   });
 });
 
@@ -100,6 +212,39 @@ describe("buildArchitectureView", () => {
   });
 });
 
+describe("MVP canvas projection and layout", () => {
+  it("uses persisted AS and FP names while flattening audit services", () => {
+    const scopeProjection = buildDomainScopeProjection(
+      [automatedSystemFixture],
+      [functionalSubsystemFixture]
+    );
+    const scopeView = buildArchitectureView(scopeProjection);
+    const fpScope = scopeView.scopes.find((scope) => scope.nodeId === "fp-1")!;
+    const canvasProjection = buildCanvasProjection(scopeProjection, graphFixture, fpScope);
+    const view = buildArchitectureView(canvasProjection);
+
+    expect(view.systems[0].label).toBe("Core");
+    expect(view.systems[0].subsystems[0].label).toBe("Payments");
+    expect(view.systems[0].subsystems[0].modules).toEqual([]);
+    expect(view.systems[0].subsystems[0].services.map((service) => service.name)).toEqual([
+      "Orders API",
+      "Billing API"
+    ]);
+  });
+
+  it("sizes boundaries from content and exposes ports only on connected sides", () => {
+    const view = buildArchitectureView(graphFixture);
+    const layout = buildCanvasLayout(view.systems[0], view.relationEdges);
+
+    expect(layout.width).toBeLessThanOrEqual(1080);
+    expect(layout.system.height).toBeGreaterThan(
+      layout.subsystems.get("subsystem-1")!.height
+    );
+    expect(layout.portsByNodeId.get("service-1")).toHaveLength(1);
+    expect(layout.portsByNodeId.get("service-2")).toHaveLength(1);
+  });
+});
+
 describe("buildConnectionRoute", () => {
   it("starts and ends exactly at the center of selected ports", () => {
     const route = buildConnectionRoute({
@@ -140,6 +285,24 @@ describe("buildConnectionRoute", () => {
     expect(polylineIntersectsRect(route.points, expandRect(obstacle, 18))).toBe(false);
   });
 });
+
+const automatedSystemFixture: AutomatedSystemResponse = {
+  automated_system_id: "system-1",
+  name: "Core",
+  created_at: "2026-08-20T09:00:00Z",
+  updated_at: "2026-08-20T09:00:00Z"
+};
+
+const functionalSubsystemFixture: FunctionalSubsystemResponse = {
+  functional_subsystem_id: "fp-1",
+  automated_system_id: "system-1",
+  name: "Payments",
+  repository_path: "C:\\projects\\payments",
+  repository_name: "payments",
+  settings: {},
+  created_at: "2026-08-20T09:00:00Z",
+  updated_at: "2026-08-20T09:00:00Z"
+};
 
 const graphFixture: GraphProjectionResponse = {
   graph_id: "snapshot-1",
@@ -270,7 +433,7 @@ function expandRect(
   };
 }
 
-function createBackend(): ArchitectureBackend {
+function createBackend(overrides: Partial<ArchitectureBackend> = {}): ArchitectureBackend {
   return {
     health: vi.fn(async () => ({
       app_env: "test",
@@ -291,6 +454,10 @@ function createBackend(): ArchitectureBackend {
     listAutomatedSystems: vi.fn(async () => []),
 
     createAutomatedSystem: vi.fn(async () => {
+      throw new Error("not implemented");
+    }),
+
+    updateAutomatedSystem: vi.fn(async () => {
       throw new Error("not implemented");
     }),
 
@@ -338,6 +505,32 @@ function createBackend(): ArchitectureBackend {
       throw new Error("not implemented");
     }),
 
-    deleteUnsavedManualNode: vi.fn(async () => undefined)
+    deleteUnsavedManualNode: vi.fn(async () => undefined),
+
+    ...overrides
+  };
+}
+
+function auditFixture(
+  auditId: string,
+  status: string,
+  completedAt: string,
+  commitSha: string
+): AuditResponse {
+  return {
+    audit_id: auditId,
+    project_id: "fp-1",
+    status,
+    summary: {},
+    repository_state: {
+      commit_sha: commitSha,
+      branch: "main",
+      dirty: false,
+      tree_hash: `tree-${auditId}`,
+      non_git: false
+    },
+    created_at: completedAt,
+    updated_at: completedAt,
+    completed_at: completedAt
   };
 }
