@@ -19,10 +19,8 @@ export type MinimapMetrics = {
 };
 
 type ViewportInput = {
-  scrollLeft: number;
-  scrollTop: number;
-  graphOriginLeft: number;
-  graphOriginTop: number;
+  cameraX: number;
+  cameraY: number;
   zoom: number;
   viewportLeft: number;
   viewportTop: number;
@@ -32,42 +30,47 @@ type ViewportInput = {
 
 export function cameraViewport(input: ViewportInput): CameraViewport {
   return {
-    left: (input.scrollLeft + input.viewportLeft - input.graphOriginLeft) / input.zoom,
-    top: (input.scrollTop + input.viewportTop - input.graphOriginTop) / input.zoom,
+    left: (input.viewportLeft - input.cameraX) / input.zoom,
+    top: (input.viewportTop - input.cameraY) / input.zoom,
     width: input.viewportWidth / input.zoom,
     height: input.viewportHeight / input.zoom
   };
 }
 
-export function scrollForZoomAtViewportCenter({
-  scrollLeft,
-  scrollTop,
-  oldGraphOriginLeft,
-  oldGraphOriginTop,
-  newGraphOriginLeft,
-  newGraphOriginTop,
+export function cameraOffsetForZoomAtViewportCenter({
+  cameraX,
+  cameraY,
   oldZoom,
   newZoom,
   viewportCenterX,
   viewportCenterY
 }: {
-  scrollLeft: number;
-  scrollTop: number;
-  oldGraphOriginLeft: number;
-  oldGraphOriginTop: number;
-  newGraphOriginLeft: number;
-  newGraphOriginTop: number;
+  cameraX: number;
+  cameraY: number;
   oldZoom: number;
   newZoom: number;
   viewportCenterX: number;
   viewportCenterY: number;
-}): { left: number; top: number } {
-  const worldX = (scrollLeft + viewportCenterX - oldGraphOriginLeft) / oldZoom;
-  const worldY = (scrollTop + viewportCenterY - oldGraphOriginTop) / oldZoom;
+}): { x: number; y: number } {
+  const worldX = (viewportCenterX - cameraX) / oldZoom;
+  const worldY = (viewportCenterY - cameraY) / oldZoom;
   return {
-    left: newGraphOriginLeft + worldX * newZoom - viewportCenterX,
-    top: newGraphOriginTop + worldY * newZoom - viewportCenterY
+    x: viewportCenterX - worldX * newZoom,
+    y: viewportCenterY - worldY * newZoom
   };
+}
+
+export function minimapBounds(
+  graphWidth: number,
+  graphHeight: number,
+  viewport: CameraViewport
+): CanvasWorldBounds {
+  const padding = 120;
+  const left = Math.min(-padding, viewport.left - padding);
+  const top = Math.min(-padding, viewport.top - padding);
+  const right = Math.max(graphWidth + padding, viewport.left + viewport.width + padding);
+  const bottom = Math.max(graphHeight + padding, viewport.top + viewport.height + padding);
+  return { left, top, width: right - left, height: bottom - top };
 }
 
 export function minimapMetrics({

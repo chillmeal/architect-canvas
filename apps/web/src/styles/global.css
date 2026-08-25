@@ -964,9 +964,7 @@
     .canvas {
       position: absolute;
       inset: 0;
-      overflow: auto;
-      scrollbar-width: none;
-      overscroll-behavior: none;
+      overflow: hidden;
       cursor: grab;
       touch-action: none;
     }
@@ -976,12 +974,10 @@
       user-select: none;
     }
 
-    .canvas::-webkit-scrollbar { display: none; }
-
     .canvas-content {
-      position: relative;
-      width: 1160px;
-      height: 820px;
+      position: absolute;
+      inset: 0;
+      overflow: visible;
     }
 
     .canvas-inner {

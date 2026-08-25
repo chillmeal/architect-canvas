@@ -10,9 +10,10 @@ import type {
 import type { AuditResponse, GraphProjectionResponse } from "../src/api/client";
 import { buildConnectionRoute } from "../src/features/architecture-workspace/connectionRouting";
 import {
+  cameraOffsetForZoomAtViewportCenter,
   cameraViewport,
+  minimapBounds,
   minimapMetrics,
-  scrollForZoomAtViewportCenter
 } from "../src/features/architecture-workspace/canvasCamera";
 import { buildArchitectureView } from "../src/features/architecture-workspace/model";
 import { buildCanvasLayout } from "../src/features/architecture-workspace/canvasLayout";
@@ -294,33 +295,25 @@ describe("buildConnectionRoute", () => {
 describe("canvas camera", () => {
   it("keeps the viewport center on the same graph point while zooming", () => {
     const previous = cameraViewport({
-      scrollLeft: 920,
-      scrollTop: 780,
-      graphOriginLeft: 900,
-      graphOriginTop: 900,
+      cameraX: -20,
+      cameraY: -120,
       zoom: 1,
       viewportLeft: 0,
       viewportTop: 0,
       viewportWidth: 800,
       viewportHeight: 600
     });
-    const nextScroll = scrollForZoomAtViewportCenter({
-      scrollLeft: 920,
-      scrollTop: 780,
-      oldGraphOriginLeft: 900,
-      oldGraphOriginTop: 900,
-      newGraphOriginLeft: 1350,
-      newGraphOriginTop: 1350,
+    const nextCamera = cameraOffsetForZoomAtViewportCenter({
+      cameraX: -20,
+      cameraY: -120,
       oldZoom: 1,
       newZoom: 1.5,
       viewportCenterX: 400,
       viewportCenterY: 300
     });
     const next = cameraViewport({
-      scrollLeft: nextScroll.left,
-      scrollTop: nextScroll.top,
-      graphOriginLeft: 1350,
-      graphOriginTop: 1350,
+      cameraX: nextCamera.x,
+      cameraY: nextCamera.y,
       zoom: 1.5,
       viewportLeft: 0,
       viewportTop: 0,
@@ -332,12 +325,13 @@ describe("canvas camera", () => {
     expect(next.top + next.height / 2).toBeCloseTo(previous.top + previous.height / 2);
   });
 
-  it("keeps the diagram centered in a stable minimap workspace", () => {
-    const bounds = { left: -900, top: -900, width: 2288, height: 2076 };
+  it("keeps both the diagram and a far viewport inside minimap bounds", () => {
+    const bounds = minimapBounds(488, 276, { left: -120, top: -120, width: 728, height: 516 });
     const metrics = minimapMetrics({ surfaceWidth: 260, surfaceHeight: 160, bounds });
 
-    expect(metrics.offsetX + 244 * metrics.scale).toBeCloseTo(130);
-    expect(metrics.offsetY + 138 * metrics.scale).toBeCloseTo(80);
+    expect(bounds).toEqual({ left: -240, top: -240, width: 968, height: 756 });
+    expect(metrics.offsetX + 488 * metrics.scale).toBeLessThan(260);
+    expect(metrics.offsetY + 276 * metrics.scale).toBeLessThan(160);
   });
 });
 
