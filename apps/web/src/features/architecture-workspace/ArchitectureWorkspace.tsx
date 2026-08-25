@@ -48,6 +48,12 @@ import {
   functionalSubsystemToProject
 } from "./domainProjection";
 import { buildCanvasLayout, type CanvasLayout, type CanvasRect } from "./canvasLayout";
+import {
+  cameraViewport,
+  minimapMetrics,
+  scrollForZoomAtViewportCenter,
+  type CanvasWorldBounds
+} from "./canvasCamera";
 
 type Props = {
   backend: ArchitectureBackend;
@@ -76,8 +82,9 @@ type MiniViewport = {
   height: number;
 };
 
-const MIN_ZOOM = 0.55;
-const MAX_ZOOM = 1.4;
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 2.5;
+const CANVAS_WORLD_PADDING = 900;
 const TERMINAL_AUDIT_STATUSES = new Set([
   "COMPLETED",
   "COMPLETED_WITH_WARNINGS",
@@ -118,6 +125,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
   const [connectionRoutes, setConnectionRoutes] = useState<Record<string, ConnectionRoute>>({});
   const [miniShapes, setMiniShapes] = useState<MiniShape[]>([]);
   const [miniViewport, setMiniViewport] = useState<MiniViewport | null>(null);
+  const [canvasViewportSize, setCanvasViewportSize] = useState({ width: 0, height: 0 });
   const [apiMessage, setApiMessage] = useState("Backend domain загружается");
 
   const scopePickerRef = useRef<HTMLDivElement | null>(null);
@@ -136,6 +144,13 @@ export function ArchitectureWorkspace({ backend }: Props) {
     null
   );
   const minimapDragRef = useRef<{ offsetX: number; offsetY: number } | null>(null);
+  const pendingZoomRef = useRef<{
+    oldGraphOriginLeft: number;
+    oldGraphOriginTop: number;
+    oldZoom: number;
+    viewportCenterX: number;
+    viewportCenterY: number;
+  } | null>(null);
 
   const scopeView = useMemo(() => buildArchitectureView(scopeProjection), [scopeProjection]);
   const activeScope = useMemo(
@@ -152,6 +167,24 @@ export function ArchitectureWorkspace({ backend }: Props) {
     () => buildCanvasLayout(activeSystem, view.relationEdges),
     [activeSystem, view.relationEdges]
   );
+  const canvasPixelSize = useMemo(() => {
+    const graphWidth = canvasLayout.width * zoom;
+    const graphHeight = canvasLayout.height * zoom;
+    const width = Math.max(
+      graphWidth + CANVAS_WORLD_PADDING * 2 * zoom,
+      canvasViewportSize.width
+    );
+    const height = Math.max(
+      graphHeight + CANVAS_WORLD_PADDING * 2 * zoom,
+      canvasViewportSize.height
+    );
+    return {
+      width,
+      height,
+      graphLeft: (width - graphWidth) / 2,
+      graphTop: (height - graphHeight) / 2
+    };
+  }, [canvasLayout.height, canvasLayout.width, canvasViewportSize.height, canvasViewportSize.width, zoom]);
   const selectedProject = useMemo(
     () => projects.find((project) => project.project_id === selectedProjectId) ?? null,
     [projects, selectedProjectId]
@@ -281,32 +314,35 @@ export function ArchitectureWorkspace({ backend }: Props) {
   const updateMinimapViewport = useCallback(() => {
     const canvas = canvasRef.current;
     const canvasContent = canvasContentRef.current;
+    const inner = canvasInnerRef.current;
     const surface = minimapSurfaceRef.current;
-    if (!canvas || !canvasContent || !surface) return;
+    if (!canvas || !canvasContent || !inner || !surface) return;
 
     const navigationViewport = getNavigationViewport(canvas, rightRailRef.current, zoomToolbarRef.current);
-    const visibleWidth = navigationViewport.width / zoomRef.current;
-    const visibleHeight = navigationViewport.height / zoomRef.current;
-    const graphLeft =
-      (canvas.scrollLeft + navigationViewport.left - canvasContent.offsetLeft) /
-      zoomRef.current;
-    const graphTop =
-      (canvas.scrollTop + navigationViewport.top - canvasContent.offsetTop) /
-      zoomRef.current;
-    const metrics = minimapMetrics(
-      surface,
-      canvasLayout.width,
-      canvasLayout.height,
-      { left: graphLeft, top: graphTop, width: visibleWidth, height: visibleHeight }
-    );
+    const viewport = cameraViewport({
+      scrollLeft: canvas.scrollLeft,
+      scrollTop: canvas.scrollTop,
+      graphOriginLeft: inner.offsetLeft,
+      graphOriginTop: inner.offsetTop,
+      zoom: zoomRef.current,
+      viewportLeft: navigationViewport.left,
+      viewportTop: navigationViewport.top,
+      viewportWidth: navigationViewport.width,
+      viewportHeight: navigationViewport.height
+    });
+    const metrics = minimapMetrics({
+      surfaceWidth: surface.clientWidth,
+      surfaceHeight: surface.clientHeight,
+      bounds: canvasWorldBounds(canvasContent, inner, zoomRef.current)
+    });
 
     setMiniViewport({
-      left: metrics.offsetX + graphLeft * metrics.scale,
-      top: metrics.offsetY + graphTop * metrics.scale,
-      width: Math.max(6, visibleWidth * metrics.scale),
-      height: Math.max(6, visibleHeight * metrics.scale)
+      left: metrics.offsetX + viewport.left * metrics.scale,
+      top: metrics.offsetY + viewport.top * metrics.scale,
+      width: Math.max(6, viewport.width * metrics.scale),
+      height: Math.max(6, viewport.height * metrics.scale)
     });
-  }, [canvasLayout.height, canvasLayout.width]);
+  }, []);
 
   const updateMinimap = useCallback(() => {
     const inner = canvasInnerRef.current;
@@ -315,23 +351,11 @@ export function ArchitectureWorkspace({ backend }: Props) {
     const surface = minimapSurfaceRef.current;
     if (!inner || !canvas || !canvasContent || !surface) return;
 
-    const navigationViewport = getNavigationViewport(canvas, rightRailRef.current, zoomToolbarRef.current);
-    const viewport = {
-      left:
-        (canvas.scrollLeft + navigationViewport.left - canvasContent.offsetLeft) /
-        zoomRef.current,
-      top:
-        (canvas.scrollTop + navigationViewport.top - canvasContent.offsetTop) /
-        zoomRef.current,
-      width: navigationViewport.width / zoomRef.current,
-      height: navigationViewport.height / zoomRef.current
-    };
-    const metrics = minimapMetrics(
-      surface,
-      canvasLayout.width,
-      canvasLayout.height,
-      viewport
-    );
+    const metrics = minimapMetrics({
+      surfaceWidth: surface.clientWidth,
+      surfaceHeight: surface.clientHeight,
+      bounds: canvasWorldBounds(canvasContent, inner, zoomRef.current)
+    });
     const shapes: MiniShape[] = [];
     for (const element of inner.querySelectorAll<HTMLElement>(".boundary, .service, .event-bus")) {
       const rect = getBaseRect(element, inner);
@@ -355,7 +379,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
     }
     setMiniShapes(shapes);
     updateMinimapViewport();
-  }, [canvasLayout.height, canvasLayout.width, selectedNodeId, updateMinimapViewport]);
+  }, [selectedNodeId, updateMinimapViewport]);
 
   const requestCanvasMetricsUpdate = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -365,25 +389,75 @@ export function ArchitectureWorkspace({ backend }: Props) {
   }, [updateMinimap, updateRoutes]);
 
   useLayoutEffect(() => {
+    const pendingZoom = pendingZoomRef.current;
+    const canvas = canvasRef.current;
+    const inner = canvasInnerRef.current;
+    if (pendingZoom && canvas && inner) {
+      const nextScroll = scrollForZoomAtViewportCenter({
+        scrollLeft: canvas.scrollLeft,
+        scrollTop: canvas.scrollTop,
+        oldGraphOriginLeft: pendingZoom.oldGraphOriginLeft,
+        oldGraphOriginTop: pendingZoom.oldGraphOriginTop,
+        newGraphOriginLeft: inner.offsetLeft,
+        newGraphOriginTop: inner.offsetTop,
+        oldZoom: pendingZoom.oldZoom,
+        newZoom: zoomRef.current,
+        viewportCenterX: pendingZoom.viewportCenterX,
+        viewportCenterY: pendingZoom.viewportCenterY
+      });
+      canvas.scrollLeft = nextScroll.left;
+      canvas.scrollTop = nextScroll.top;
+      pendingZoomRef.current = null;
+    }
     requestCanvasMetricsUpdate();
   }, [canvasProjection, requestCanvasMetricsUpdate, selectedNodeId, zoom]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
-    const canvasContent = canvasContentRef.current;
-    if (canvasContent) {
-      // Start with the graph comfortably inside the viewport while preserving
-      // scrollable workspace on every side. Hard-coded scroll offsets break on
-      // wide monitors because there may be no horizontal overflow.
-      canvas.scrollLeft = Math.max(0, canvasContent.offsetLeft - 160);
-      canvas.scrollTop = Math.max(0, canvasContent.offsetTop - 100);
-    }
-    requestCanvasMetricsUpdate();
-    const onResize = () => requestCanvasMetricsUpdate();
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    const updateSize = () => {
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      setCanvasViewportSize((current) =>
+        current.width === width && current.height === height ? current : { width, height }
+      );
+      requestCanvasMetricsUpdate();
+    };
+    updateSize();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateSize);
+    observer?.observe(canvas);
+    window.addEventListener("resize", updateSize);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", updateSize);
+    };
   }, [requestCanvasMetricsUpdate]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const inner = canvasInnerRef.current;
+    if (!canvas || !inner) return;
+    const frame = window.requestAnimationFrame(() => {
+      const navigationViewport = getNavigationViewport(canvas, rightRailRef.current, zoomToolbarRef.current);
+      canvas.scrollLeft = Math.max(
+        0,
+        inner.offsetLeft + (canvasLayout.width * zoomRef.current) / 2 - navigationViewport.width / 2
+      );
+      canvas.scrollTop = Math.max(
+        0,
+        inner.offsetTop + (canvasLayout.height * zoomRef.current) / 2 - navigationViewport.height / 2
+      );
+      requestCanvasMetricsUpdate();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [
+    canvasLayout.height,
+    canvasLayout.width,
+    canvasProjection,
+    canvasViewportSize.height,
+    canvasViewportSize.width,
+    requestCanvasMetricsUpdate
+  ]);
 
   const loadGraphForAudit = useCallback(
     async (auditId: string, currentRevisionId: string | null, signal?: AbortSignal) => {
@@ -702,28 +776,26 @@ export function ArchitectureWorkspace({ backend }: Props) {
   const setZoomLevel = useCallback(
     (nextZoom: number) => {
       const canvas = canvasRef.current;
-      const canvasContent = canvasContentRef.current;
-      if (!canvas || !canvasContent) return;
+      const inner = canvasInnerRef.current;
+      if (!canvas || !inner) return;
       const normalizedZoom = clamp(nextZoom, MIN_ZOOM, MAX_ZOOM);
+      if (normalizedZoom === zoomRef.current) return;
       const navigationViewport = getNavigationViewport(
         canvas,
         rightRailRef.current,
         zoomToolbarRef.current
       );
-      const originX = navigationViewport.left + navigationViewport.width / 2;
-      const originY = navigationViewport.top + navigationViewport.height / 2;
-      const contentX = (canvas.scrollLeft + originX - canvasContent.offsetLeft) / zoomRef.current;
-      const contentY = (canvas.scrollTop + originY - canvasContent.offsetTop) / zoomRef.current;
-
+      pendingZoomRef.current = {
+        oldGraphOriginLeft: inner.offsetLeft,
+        oldGraphOriginTop: inner.offsetTop,
+        oldZoom: zoomRef.current,
+        viewportCenterX: navigationViewport.left + navigationViewport.width / 2,
+        viewportCenterY: navigationViewport.top + navigationViewport.height / 2
+      };
       zoomRef.current = normalizedZoom;
       setZoom(normalizedZoom);
-      window.requestAnimationFrame(() => {
-        canvas.scrollLeft = canvasContent.offsetLeft + contentX * normalizedZoom - originX;
-        canvas.scrollTop = canvasContent.offsetTop + contentY * normalizedZoom - originY;
-        requestCanvasMetricsUpdate();
-      });
     },
-    [requestCanvasMetricsUpdate]
+    []
   );
 
   const selectScope = (scope: ArchitectureScope) => {
@@ -807,7 +879,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
   const onCanvasWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.stopPropagation();
-
+    if (Math.abs(event.deltaY) < Math.abs(event.deltaX)) return;
     setZoomLevel(zoomRef.current * Math.exp(-event.deltaY * 0.001));
   };
 
@@ -869,45 +941,30 @@ export function ArchitectureWorkspace({ backend }: Props) {
   const moveFromMinimap = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     const canvasContent = canvasContentRef.current;
+    const inner = canvasInnerRef.current;
     const surface = minimapSurfaceRef.current;
-    const viewport = minimapViewportRef.current;
     const drag = minimapDragRef.current;
-    if (!canvas || !canvasContent || !surface || !viewport || !drag) return;
+    if (!canvas || !canvasContent || !inner || !surface || !drag) return;
 
     const surfaceRect = surface.getBoundingClientRect();
     const navigationViewport = getNavigationViewport(canvas, rightRailRef.current, zoomToolbarRef.current);
-    const currentViewport = {
-      left:
-        (canvas.scrollLeft + navigationViewport.left - canvasContent.offsetLeft) /
-        zoomRef.current,
-      top:
-        (canvas.scrollTop + navigationViewport.top - canvasContent.offsetTop) /
-        zoomRef.current,
-      width: navigationViewport.width / zoomRef.current,
-      height: navigationViewport.height / zoomRef.current
-    };
-    const metrics = minimapMetrics(
-      surface,
-      canvasLayout.width,
-      canvasLayout.height,
-      currentViewport
-    );
-    const maxLeft = surface.clientWidth - viewport.offsetWidth;
-    const maxTop = surface.clientHeight - viewport.offsetHeight;
-    const viewportLeft = clamp(
-      clientX - surfaceRect.left - drag.offsetX,
+    const metrics = minimapMetrics({
+      surfaceWidth: surface.clientWidth,
+      surfaceHeight: surface.clientHeight,
+      bounds: canvasWorldBounds(canvasContent, inner, zoomRef.current)
+    });
+    const graphLeft = (clientX - surfaceRect.left - drag.offsetX - metrics.offsetX) / metrics.scale;
+    const graphTop = (clientY - surfaceRect.top - drag.offsetY - metrics.offsetY) / metrics.scale;
+    canvas.scrollLeft = clamp(
+      inner.offsetLeft + graphLeft * zoomRef.current - navigationViewport.left,
       0,
-      Math.max(0, maxLeft)
+      Math.max(0, canvas.scrollWidth - canvas.clientWidth)
     );
-    const viewportTop = clamp(
-      clientY - surfaceRect.top - drag.offsetY,
+    canvas.scrollTop = clamp(
+      inner.offsetTop + graphTop * zoomRef.current - navigationViewport.top,
       0,
-      Math.max(0, maxTop)
+      Math.max(0, canvas.scrollHeight - canvas.clientHeight)
     );
-    const graphLeft = (viewportLeft - metrics.offsetX) / metrics.scale;
-    const graphTop = (viewportTop - metrics.offsetY) / metrics.scale;
-    canvas.scrollLeft = canvasContent.offsetLeft + graphLeft * zoomRef.current - navigationViewport.left;
-    canvas.scrollTop = canvasContent.offsetTop + graphTop * zoomRef.current - navigationViewport.top;
     updateMinimapViewport();
   };
 
@@ -1063,7 +1120,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
             <div
               className="canvas-content"
               ref={canvasContentRef}
-              style={{ width: canvasLayout.width * zoom, height: canvasLayout.height * zoom }}
+              style={{ width: canvasPixelSize.width, height: canvasPixelSize.height }}
             >
               <div
                 className={["canvas-inner", selectedNodeId ? "has-service-selection" : ""]
@@ -1073,6 +1130,8 @@ export function ArchitectureWorkspace({ backend }: Props) {
                 style={{
                   width: canvasLayout.width,
                   height: canvasLayout.height,
+                  left: canvasPixelSize.graphLeft,
+                  top: canvasPixelSize.graphTop,
                   transform: `translate3d(0, 0, 0) scale(${zoom})`
                 }}
               >
@@ -2005,42 +2064,16 @@ function getBaseRect(element: HTMLElement, root: HTMLElement): BoxRect {
   };
 }
 
-function minimapMetrics(
-  surface: HTMLElement,
-  graphWidth: number,
-  graphHeight: number,
-  viewport?: MiniViewport
-) {
-  const width = surface.clientWidth;
-  const height = surface.clientHeight;
-  const padding = 9;
-  const graphCenterX = graphWidth / 2;
-  const graphCenterY = graphHeight / 2;
-  const horizontalExtent = viewport
-    ? Math.max(
-        graphCenterX,
-        Math.abs(viewport.left - graphCenterX),
-        Math.abs(viewport.left + viewport.width - graphCenterX)
-      )
-    : graphCenterX;
-  const verticalExtent = viewport
-    ? Math.max(
-        graphCenterY,
-        Math.abs(viewport.top - graphCenterY),
-        Math.abs(viewport.top + viewport.height - graphCenterY)
-      )
-    : graphCenterY;
-  const scale = Math.min(
-    (width - padding * 2) / Math.max(1, horizontalExtent * 2),
-    (height - padding * 2) / Math.max(1, verticalExtent * 2)
-  );
+function canvasWorldBounds(
+  content: HTMLElement,
+  inner: HTMLElement,
+  zoom: number
+): CanvasWorldBounds {
   return {
-    width,
-    height,
-    padding,
-    scale,
-    offsetX: width / 2 - graphCenterX * scale,
-    offsetY: height / 2 - graphCenterY * scale
+    left: -inner.offsetLeft / zoom,
+    top: -inner.offsetTop / zoom,
+    width: content.offsetWidth / zoom,
+    height: content.offsetHeight / zoom
   };
 }
 

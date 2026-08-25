@@ -982,13 +982,11 @@
       position: relative;
       width: 1160px;
       height: 820px;
-      /* Keep real pan space around the graph even on wide desktop monitors. */
-      margin: max(720px, 75vh) max(1080px, 100vw);
     }
 
     .canvas-inner {
       position: absolute;
-      inset: 0 auto auto 0;
+      inset: auto auto auto auto;
       width: 1160px;
       height: 820px;
       padding: 0;
@@ -1556,8 +1554,8 @@
       position: absolute;
       left: 0;
       top: 0;
-      min-width: 18px;
-      min-height: 18px;
+      min-width: 6px;
+      min-height: 6px;
       border: 1.5px solid var(--green);
       border-radius: 8px;
       background: var(--green-ring);
