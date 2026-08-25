@@ -165,6 +165,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
   const cameraRef = useRef({ x: 0, y: 0 });
   const pendingCameraOffsetRef = useRef<{ x: number; y: number } | null>(null);
   const cameraAnimationFrameRef = useRef<number | null>(null);
+  const updateMinimapViewportRef = useRef<(commit: boolean) => void>(() => {});
   const panStartRef = useRef<{ x: number; y: number; cameraX: number; cameraY: number } | null>(
     null
   );
@@ -173,6 +174,12 @@ export function ArchitectureWorkspace({ backend }: Props) {
     offsetY: number;
     metrics: MinimapMetrics;
   } | null>(null);
+
+  const applyCameraTransform = useCallback((nextCameraOffset: { x: number; y: number }) => {
+    const inner = canvasInnerRef.current;
+    if (!inner) return;
+    inner.style.transform = `translate3d(${nextCameraOffset.x}px, ${nextCameraOffset.y}px, 0) scale(${zoomRef.current})`;
+  }, []);
 
   const scheduleCameraOffset = useCallback((nextCameraOffset: { x: number; y: number }) => {
     cameraRef.current = nextCameraOffset;
@@ -183,9 +190,21 @@ export function ArchitectureWorkspace({ backend }: Props) {
       const pending = pendingCameraOffsetRef.current;
       if (!pending) return;
       pendingCameraOffsetRef.current = null;
-      setCameraOffset(pending);
+      applyCameraTransform(pending);
+      updateMinimapViewportRef.current(false);
     });
-  }, []);
+  }, [applyCameraTransform]);
+
+  const commitCameraOffset = useCallback(() => {
+    if (cameraAnimationFrameRef.current !== null) {
+      window.cancelAnimationFrame(cameraAnimationFrameRef.current);
+      cameraAnimationFrameRef.current = null;
+    }
+    pendingCameraOffsetRef.current = null;
+    applyCameraTransform(cameraRef.current);
+    updateMinimapViewportRef.current(true);
+    setCameraOffset(cameraRef.current);
+  }, [applyCameraTransform]);
 
   const scopeView = useMemo(() => buildArchitectureView(scopeProjection), [scopeProjection]);
   const activeScope = useMemo(
@@ -373,7 +392,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
     setConnectionRoutes(nextRoutes);
   }, [view.relationEdges]);
 
-  const updateMinimapViewport = useCallback(() => {
+  const updateMinimapViewport = useCallback((commit = true) => {
     const canvas = canvasRef.current;
     const surface = minimapSurfaceRef.current;
     if (!canvas || !surface) return;
@@ -384,15 +403,24 @@ export function ArchitectureWorkspace({ backend }: Props) {
       surfaceHeight: surface.clientHeight,
       bounds: minimapBounds(canvasLayout.width, canvasLayout.height)
     });
-    setMiniViewport(
-      minimapViewportRect({
-        viewport,
-        metrics,
-        surfaceWidth: surface.clientWidth,
-        surfaceHeight: surface.clientHeight
-      })
-    );
+    const nextViewport = minimapViewportRect({
+      viewport,
+      metrics,
+      surfaceWidth: surface.clientWidth,
+      surfaceHeight: surface.clientHeight
+    });
+    const viewportElement = minimapViewportRef.current;
+    if (viewportElement) {
+      viewportElement.style.left = `${nextViewport.left}px`;
+      viewportElement.style.top = `${nextViewport.top}px`;
+      viewportElement.style.width = `${nextViewport.width}px`;
+      viewportElement.style.height = `${nextViewport.height}px`;
+      viewportElement.classList.toggle("is-clipped", nextViewport.clipped);
+    }
+    if (commit) setMiniViewport(nextViewport);
   }, [canvasLayout.height, canvasLayout.width, currentCameraViewport]);
+
+  updateMinimapViewportRef.current = updateMinimapViewport;
 
   const updateMinimap = useCallback(() => {
     const inner = canvasInnerRef.current;
@@ -439,7 +467,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
 
   useLayoutEffect(() => {
     requestCanvasMetricsUpdate();
-  }, [cameraOffset, canvasProjection, requestCanvasMetricsUpdate, selectedNodeId, zoom]);
+  }, [canvasProjection, requestCanvasMetricsUpdate, selectedNodeId, zoom]);
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
@@ -921,9 +949,12 @@ export function ArchitectureWorkspace({ backend }: Props) {
       });
       zoomRef.current = normalizedZoom;
       setZoom(normalizedZoom);
-      scheduleCameraOffset(nextCameraOffset);
+      cameraRef.current = nextCameraOffset;
+      setCameraOffset(nextCameraOffset);
+      applyCameraTransform(nextCameraOffset);
+      updateMinimapViewportRef.current(false);
     },
-    [scheduleCameraOffset]
+    [applyCameraTransform]
   );
 
   const selectScope = (scope: ArchitectureScope) => {
@@ -1056,8 +1087,14 @@ export function ArchitectureWorkspace({ backend }: Props) {
   };
 
   const stopPanning = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!panStartRef.current) return;
+    const panStart = panStartRef.current;
+    if (!panStart) return;
+    scheduleCameraOffset({
+      x: panStart.cameraX + event.clientX - panStart.x,
+      y: panStart.cameraY + event.clientY - panStart.y
+    });
     panStartRef.current = null;
+    commitCameraOffset();
     event.currentTarget.classList.remove("is-panning");
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
@@ -1093,7 +1130,9 @@ export function ArchitectureWorkspace({ backend }: Props) {
 
   const stopMinimapDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!minimapDragRef.current) return;
+    moveFromMinimap(event.clientX, event.clientY);
     minimapDragRef.current = null;
+    commitCameraOffset();
     minimapViewportRef.current?.classList.remove("is-dragging");
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
@@ -1166,6 +1205,8 @@ export function ArchitectureWorkspace({ backend }: Props) {
             open={openMenu === "version"}
             pickerRef={versionPickerRef}
             onSelect={selectVersion}
+            onOpen={() => setOpenMenu("version")}
+            onClose={() => setOpenMenu((current) => (current === "version" ? null : current))}
             onToggle={() => setOpenMenu(openMenu === "version" ? null : "version")}
           />
         ) : null}
@@ -1275,9 +1316,9 @@ export function ArchitectureWorkspace({ backend }: Props) {
                 style={{
                   width: canvasLayout.width,
                   height: canvasLayout.height,
-                  left: cameraOffset.x,
-                  top: cameraOffset.y,
-                  transform: `translate3d(0, 0, 0) scale(${zoom})`
+                  left: 0,
+                  top: 0,
+                  transform: `translate3d(${cameraOffset.x}px, ${cameraOffset.y}px, 0) scale(${zoom})`
                 }}
               >
                 {view.systems.map((system) => {
@@ -1367,7 +1408,6 @@ export function ArchitectureWorkspace({ backend }: Props) {
                     : undefined
                 }
               />
-              {miniViewport?.clipped ? <span className="minimap__direction" aria-hidden="true" /> : null}
             </div>
           </section>
         </aside>
@@ -1568,6 +1608,8 @@ function VersionPicker({
   open,
   pickerRef,
   onSelect,
+  onOpen,
+  onClose,
   onToggle
 }: {
   audits: AuditResponse[];
@@ -1575,18 +1617,48 @@ function VersionPicker({
   open: boolean;
   pickerRef: RefObject<HTMLDivElement>;
   onSelect: (audit: AuditResponse) => void;
+  onOpen: () => void;
+  onClose: () => void;
   onToggle: () => void;
 }) {
+  const closeTimerRef = useRef<number | null>(null);
   const selectedAudit = currentAudit && SUCCESSFUL_AUDIT_STATUSES.has(currentAudit.status)
     ? currentAudit
     : audits[0] ?? null;
+
+  const cancelClose = () => {
+    if (closeTimerRef.current === null) return;
+    window.clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = null;
+  };
+
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      onClose();
+    }, 160);
+  };
+
+  useEffect(
+    () => () => {
+      if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+    },
+    []
+  );
 
   return (
     <div
       className={["snapshot-picker", open ? "is-open" : ""].filter(Boolean).join(" ")}
       ref={pickerRef}
       onPointerEnter={() => {
-        if (!open) onToggle();
+        cancelClose();
+        if (!open) onOpen();
+      }}
+      onPointerLeave={scheduleClose}
+      onFocusCapture={cancelClose}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onClose();
       }}
     >
       <button

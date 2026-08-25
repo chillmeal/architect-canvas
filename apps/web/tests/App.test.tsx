@@ -110,6 +110,26 @@ describe("App", () => {
     expect(screen.queryByText(/ffffffff/)).not.toBeInTheDocument();
   });
 
+  it("closes the version menu after the pointer leaves both trigger and menu", async () => {
+    const backend = createBackend({
+      listAutomatedSystems: vi.fn(async () => [automatedSystemFixture]),
+      listFunctionalSubsystems: vi.fn(async () => [functionalSubsystemFixture]),
+      listProjectAudits: vi.fn(async () => [
+        auditFixture("audit-latest", "COMPLETED", "2026-08-24T10:00:00Z", "aaaaaaaa")
+      ])
+    });
+
+    render(<App backend={backend} />);
+    await waitFor(() => expect(screen.getAllByText("v.1")).toHaveLength(2));
+
+    const trigger = screen.getAllByText("v.1")[0].closest("button")!;
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.pointerLeave(trigger.closest(".snapshot-picker")!);
+    await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "false"));
+  });
+
   it("restores the selected FP version from the URL", async () => {
     window.history.replaceState(
       null,

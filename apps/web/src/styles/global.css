@@ -1581,10 +1581,11 @@
 
     .minimap__viewport.is-dragging { cursor: grabbing; }
 
-    .minimap__direction {
+    .minimap__viewport.is-clipped::after {
+      content: "";
       position: absolute;
-      right: 7px;
-      bottom: 7px;
+      right: -10px;
+      bottom: -4px;
       width: 0;
       height: 0;
       border-top: 5px solid transparent;
