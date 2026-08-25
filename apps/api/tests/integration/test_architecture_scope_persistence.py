@@ -77,7 +77,14 @@ def test_create_idempotency_replays_same_entity(tmp_path) -> None:
 
 def test_architecture_scope_api_crud_uses_persisted_ids(tmp_path) -> None:
     database = tmp_path / "scope-api.db"
-    config = AppConfig(app_env="test", database_url=f"sqlite:///{database}")
+    repository_path = tmp_path / "payments-repository"
+    repository_path.mkdir()
+    config = AppConfig(
+        app_env="test",
+        database_url=f"sqlite:///{database}",
+        repository_allowed_roots=(tmp_path,),
+        audit_allow_non_git=True,
+    )
     engine = create_sqlite_engine(config.database_url)
     Base.metadata.create_all(engine)
 
@@ -108,10 +115,22 @@ def test_architecture_scope_api_crud_uses_persisted_ids(tmp_path) -> None:
 
         renamed_fp = client.patch(
             f"/api/v1/functional-subsystems/{fp_id}",
-            json={"name": "Payments Processing"},
+            json={
+                "name": "Payments Processing",
+                "repository_path": str(repository_path),
+            },
         )
         assert renamed_fp.status_code == 200
         assert renamed_fp.json()["name"] == "Payments Processing"
+        assert renamed_fp.json()["repository_path"] == str(repository_path)
+
+        persisted_system = client.get(f"/api/v1/automated-systems/{system_id}")
+        persisted_fp = client.get(f"/api/v1/functional-subsystems/{fp_id}")
+        assert persisted_system.status_code == 200
+        assert persisted_system.json()["name"] == "Core Platform"
+        assert persisted_fp.status_code == 200
+        assert persisted_fp.json()["name"] == "Payments Processing"
+        assert persisted_fp.json()["repository_path"] == str(repository_path)
 
         delete_response = client.delete(f"/api/v1/automated-systems/{system_id}")
         assert delete_response.status_code == 204

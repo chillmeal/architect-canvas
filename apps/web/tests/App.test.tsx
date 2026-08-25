@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "../src/app/App";
 import type {
@@ -14,16 +14,25 @@ import {
   cameraViewport,
   minimapBounds,
   minimapMetrics,
+  minimapViewportRect,
 } from "../src/features/architecture-workspace/canvasCamera";
 import { buildArchitectureView } from "../src/features/architecture-workspace/model";
-import { buildCanvasLayout } from "../src/features/architecture-workspace/canvasLayout";
+import {
+  buildCanvasLayout,
+  buildWorkspaceCanvasLayout
+} from "../src/features/architecture-workspace/canvasLayout";
 import {
   buildCanvasProjection,
-  buildDomainScopeProjection
+  buildDomainScopeProjection,
+  buildWorkspaceProjection
 } from "../src/features/architecture-workspace/domainProjection";
 import { buildFlowGraph } from "../src/features/graph-canvas/graphLayout";
 
 describe("App", () => {
+  beforeEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
   it("renders the React architecture workspace as the primary interface", async () => {
     const backend = createBackend();
 
@@ -71,7 +80,7 @@ describe("App", () => {
     expect(document.body).toHaveAttribute("data-architecture-scope", "empty");
   });
 
-  it("loads only successful snapshots and selects the newest one", async () => {
+  it("loads only successful versions and numbers them from the first success", async () => {
     const backend = createBackend({
       listAutomatedSystems: vi.fn(async () => [automatedSystemFixture]),
       listFunctionalSubsystems: vi.fn(async () => [functionalSubsystemFixture]),
@@ -92,11 +101,41 @@ describe("App", () => {
       )
     );
 
-    fireEvent.click(screen.getByText("Snapshot").closest("button")!);
+    fireEvent.click(screen.getAllByText("v.2")[0].closest("button")!);
 
+    expect(screen.getAllByText("v.2")).toHaveLength(2);
+    expect(screen.getAllByText("v.1")).toHaveLength(1);
     expect(screen.getByText(/aaaaaaaa/)).toBeInTheDocument();
     expect(screen.getByText(/bbbbbbbb/)).toBeInTheDocument();
     expect(screen.queryByText(/ffffffff/)).not.toBeInTheDocument();
+  });
+
+  it("restores the selected FP version from the URL", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      "/?functionalSubsystemId=fp-1&version=audit-old"
+    );
+    const backend = createBackend({
+      listAutomatedSystems: vi.fn(async () => [automatedSystemFixture]),
+      listFunctionalSubsystems: vi.fn(async () => [functionalSubsystemFixture]),
+      listProjectAudits: vi.fn(async () => [
+        auditFixture("audit-old", "COMPLETED", "2026-08-20T10:00:00Z", "bbbbbbbb"),
+        auditFixture("audit-latest", "COMPLETED", "2026-08-24T10:00:00Z", "aaaaaaaa")
+      ])
+    });
+
+    render(<App backend={backend} />);
+
+    await waitFor(() =>
+      expect(backend.getAuditGraph).toHaveBeenCalledWith(
+        "audit-old",
+        null,
+        expect.objectContaining({ signal: expect.any(AbortSignal) })
+      )
+    );
+    expect(screen.getAllByText("v.1")).toHaveLength(2);
+    expect(window.location.search).toContain("version=audit-old");
   });
 
   it("shows the interaction contract when a canvas edge is selected directly", async () => {
@@ -249,6 +288,44 @@ describe("MVP canvas projection and layout", () => {
     expect(layout.portsByNodeId.get("service-1")).toHaveLength(1);
     expect(layout.portsByNodeId.get("service-2")).toHaveLength(1);
   });
+
+  it("combines all persisted systems while namespacing local audit identifiers", () => {
+    const secondSystem: AutomatedSystemResponse = {
+      ...automatedSystemFixture,
+      automated_system_id: "system-2",
+      name: "Operations"
+    };
+    const secondFp: FunctionalSubsystemResponse = {
+      ...functionalSubsystemFixture,
+      functional_subsystem_id: "fp-2",
+      automated_system_id: "system-2",
+      name: "Settlement"
+    };
+    const scopeProjection = buildDomainScopeProjection(
+      [automatedSystemFixture, secondSystem],
+      [functionalSubsystemFixture, secondFp]
+    );
+    const secondGraph: GraphProjectionResponse = {
+      ...graphFixture,
+      graph_id: "snapshot-2",
+      audit_id: "audit-2",
+      project_id: "fp-2"
+    };
+    const workspace = buildWorkspaceProjection(scopeProjection, {
+      "fp-1": graphFixture,
+      "fp-2": secondGraph
+    });
+    const view = buildArchitectureView(workspace.projection);
+    const layout = buildWorkspaceCanvasLayout(view.systems, view.relationEdges);
+
+    expect(view.systems.map((system) => system.label)).toEqual(["Core", "Operations"]);
+    expect(view.nodeById.size).toBe(4);
+    expect(new Set(view.nodeById.keys()).size).toBe(4);
+    expect(workspace.edgeSources.size).toBe(2);
+    expect(layout.systems.get("system-2")!.system.top).toBeGreaterThan(
+      layout.systems.get("system-1")!.system.top
+    );
+  });
 });
 
 describe("buildConnectionRoute", () => {
@@ -325,13 +402,20 @@ describe("canvas camera", () => {
     expect(next.top + next.height / 2).toBeCloseTo(previous.top + previous.height / 2);
   });
 
-  it("keeps both the diagram and a far viewport inside minimap bounds", () => {
-    const bounds = minimapBounds(488, 276, { left: -120, top: -120, width: 728, height: 516 });
+  it("keeps a fixed minimap scale while clamping a far viewport marker", () => {
+    const bounds = minimapBounds(488, 276);
     const metrics = minimapMetrics({ surfaceWidth: 260, surfaceHeight: 160, bounds });
+    const viewport = minimapViewportRect({
+      viewport: { left: -1200, top: -1200, width: 728, height: 516 },
+      metrics,
+      surfaceWidth: 260,
+      surfaceHeight: 160
+    });
 
-    expect(bounds).toEqual({ left: -240, top: -240, width: 968, height: 756 });
+    expect(bounds).toEqual({ left: -120, top: -120, width: 728, height: 516 });
     expect(metrics.offsetX + 488 * metrics.scale).toBeLessThan(260);
     expect(metrics.offsetY + 276 * metrics.scale).toBeLessThan(160);
+    expect(viewport.clipped).toBe(true);
   });
 });
 

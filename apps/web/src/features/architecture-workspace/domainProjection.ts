@@ -8,6 +8,16 @@ import type {
 import type { AutomatedSystemResponse, FunctionalSubsystemResponse } from "../../api/architectureClient";
 import type { ArchitectureScope } from "./model";
 
+export type GraphEdgeSource = {
+  graphId: string;
+  edgeId: string;
+};
+
+export type WorkspaceProjection = {
+  projection: GraphProjectionResponse;
+  edgeSources: Map<string, GraphEdgeSource>;
+};
+
 const GROUP_NODE_TYPES = new Set([
   "AUTOMATED_SYSTEM",
   "FUNCTIONAL_SUBSYSTEM",
@@ -133,6 +143,88 @@ export function buildCanvasProjection(
       ...fpContainsServices.map(hierarchyEdge)
     ]
   };
+}
+
+/**
+ * Combines the persisted AS/FP hierarchy with one immutable graph version per
+ * FP. Audit node and edge identifiers are local to a graph, so they are
+ * namespaced before the graphs share one canvas.
+ */
+export function buildWorkspaceProjection(
+  scopeProjection: GraphProjectionResponse,
+  graphsByFunctionalSubsystemId: Readonly<Record<string, GraphProjectionResponse | undefined>>
+): WorkspaceProjection {
+  const nodes = [...scopeProjection.nodes];
+  const edges = [...scopeProjection.edges];
+  const hierarchy = [...scopeProjection.hierarchy];
+  const edgeSources = new Map<string, GraphEdgeSource>();
+  const functionalSubsystemIds = new Set(
+    scopeProjection.nodes
+      .filter((node) => node.node_type === "FUNCTIONAL_SUBSYSTEM")
+      .map((node) => node.node_id)
+  );
+
+  for (const functionalSubsystemId of functionalSubsystemIds) {
+    const graph = graphsByFunctionalSubsystemId[functionalSubsystemId];
+    if (!graph) continue;
+
+    const serviceNodes = graph.nodes.filter((node) => !GROUP_NODE_TYPES.has(node.node_type));
+    const serviceIds = new Set(serviceNodes.map((node) => node.node_id));
+
+    for (const node of serviceNodes) {
+      const nodeId = workspaceNodeId(functionalSubsystemId, node.node_id);
+      nodes.push({
+        ...node,
+        node_id: nodeId,
+        stable_key: `workspace/${functionalSubsystemId}/${node.stable_key}`
+      });
+
+      const contains = containsEdge(functionalSubsystemId, nodeId);
+      edges.push(contains);
+      hierarchy.push(hierarchyEdge(contains));
+    }
+
+    for (const edge of graph.edges) {
+      if (
+        edge.edge_type === "CONTAINS" ||
+        !serviceIds.has(edge.source_node_id) ||
+        !serviceIds.has(edge.target_node_id)
+      ) {
+        continue;
+      }
+
+      const edgeId = workspaceEdgeId(functionalSubsystemId, edge.edge_id);
+      edges.push({
+        ...edge,
+        edge_id: edgeId,
+        source_node_id: workspaceNodeId(functionalSubsystemId, edge.source_node_id),
+        target_node_id: workspaceNodeId(functionalSubsystemId, edge.target_node_id)
+      });
+      edgeSources.set(edgeId, { graphId: graph.graph_id, edgeId: edge.edge_id });
+    }
+  }
+
+  return {
+    projection: {
+      ...scopeProjection,
+      graph_id: "workspace",
+      audit_id: "workspace",
+      project_id: "workspace",
+      repository_state_id: "workspace",
+      nodes,
+      edges,
+      hierarchy
+    },
+    edgeSources
+  };
+}
+
+function workspaceNodeId(functionalSubsystemId: string, nodeId: string): string {
+  return `workspace-node:${encodeURIComponent(functionalSubsystemId)}:${encodeURIComponent(nodeId)}`;
+}
+
+function workspaceEdgeId(functionalSubsystemId: string, edgeId: string): string {
+  return `workspace-edge:${encodeURIComponent(functionalSubsystemId)}:${encodeURIComponent(edgeId)}`;
 }
 
 function scopeNode(nodeId: string, nodeType: string, name: string): GraphNodeProjectionResponse {

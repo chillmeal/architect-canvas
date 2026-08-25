@@ -62,15 +62,41 @@ export function cameraOffsetForZoomAtViewportCenter({
 
 export function minimapBounds(
   graphWidth: number,
-  graphHeight: number,
-  viewport: CameraViewport
+  graphHeight: number
 ): CanvasWorldBounds {
   const padding = 120;
-  const left = Math.min(-padding, viewport.left - padding);
-  const top = Math.min(-padding, viewport.top - padding);
-  const right = Math.max(graphWidth + padding, viewport.left + viewport.width + padding);
-  const bottom = Math.max(graphHeight + padding, viewport.top + viewport.height + padding);
-  return { left, top, width: right - left, height: bottom - top };
+  return {
+    left: -padding,
+    top: -padding,
+    width: graphWidth + padding * 2,
+    height: graphHeight + padding * 2
+  };
+}
+
+export function minimapViewportRect({
+  viewport,
+  metrics,
+  surfaceWidth,
+  surfaceHeight
+}: {
+  viewport: CameraViewport;
+  metrics: MinimapMetrics;
+  surfaceWidth: number;
+  surfaceHeight: number;
+}): CameraViewport & { clipped: boolean } {
+  const width = Math.min(surfaceWidth, Math.max(6, viewport.width * metrics.scale));
+  const height = Math.min(surfaceHeight, Math.max(6, viewport.height * metrics.scale));
+  const requestedLeft = metrics.offsetX + viewport.left * metrics.scale;
+  const requestedTop = metrics.offsetY + viewport.top * metrics.scale;
+  const left = clamp(requestedLeft, 0, Math.max(0, surfaceWidth - width));
+  const top = clamp(requestedTop, 0, Math.max(0, surfaceHeight - height));
+  return {
+    left,
+    top,
+    width,
+    height,
+    clipped: left !== requestedLeft || top !== requestedTop
+  };
 }
 
 export function minimapMetrics({
@@ -92,4 +118,8 @@ export function minimapMetrics({
     offsetX: (surfaceWidth - bounds.width * scale) / 2 - bounds.left * scale,
     offsetY: (surfaceHeight - bounds.height * scale) / 2 - bounds.top * scale
   };
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
 }
