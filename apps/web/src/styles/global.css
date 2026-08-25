@@ -1689,7 +1689,7 @@
       background: var(--green-soft);
       color: var(--green);
     }
-    .scope-option-row.is-active .scope-option__check { opacity: 1; }
+    .scope-option-row.is-active .scope-option__check { opacity: 0; }
 
     .scope-option__actions {
       padding-right: 6px;
