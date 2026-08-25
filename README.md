@@ -3,6 +3,7 @@
 Local MVP for auditing a repository and building a versioned architecture graph.
 
 The main architecture contract is [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+The working task specification is [docs/WORKING_SPEC.md](docs/WORKING_SPEC.md).
 Manual real-provider checks are documented in [docs/GIGACHAT_SMOKE_TEST.md](docs/GIGACHAT_SMOKE_TEST.md).
 
 ## Applications

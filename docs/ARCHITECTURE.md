@@ -364,12 +364,8 @@ architecture-visualizer/
 │
 ├── docs/
 │   ├── ARCHITECTURE.md
-│   ├── DOMAIN_MODEL.md
-│   ├── API.md
-│   ├── AGENT_WORKFLOW.md
-│   ├── SECURITY.md
-│   └── adr/
-│       └── README.md
+│   ├── GIGACHAT_SMOKE_TEST.md
+│   └── WORKING_SPEC.md
 │
 ├── tests/
 │   ├── e2e/
