@@ -1752,6 +1752,15 @@
       z-index: 29;
     }
 
+    .snapshot-picker.is-open::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 100%;
+      width: 290px;
+      height: 9px;
+    }
+
     .snapshot-trigger {
       height: 36px;
       max-width: 250px;

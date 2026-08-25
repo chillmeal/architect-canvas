@@ -96,6 +96,13 @@ type MiniViewport = {
   clipped: boolean;
 };
 
+type NavigationViewport = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+};
+
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 2.5;
 const TERMINAL_AUDIT_STATUSES = new Set([
@@ -166,6 +173,8 @@ export function ArchitectureWorkspace({ backend }: Props) {
   const pendingCameraOffsetRef = useRef<{ x: number; y: number } | null>(null);
   const cameraAnimationFrameRef = useRef<number | null>(null);
   const updateMinimapViewportRef = useRef<(commit: boolean) => void>(() => {});
+  const navigationViewportRef = useRef<NavigationViewport | null>(null);
+  const minimapMetricsRef = useRef<MinimapMetrics | null>(null);
   const panStartRef = useRef<{ x: number; y: number; cameraX: number; cameraY: number } | null>(
     null
   );
@@ -332,19 +341,6 @@ export function ArchitectureWorkspace({ backend }: Props) {
     };
   }, [openMenu]);
 
-  const currentCameraViewport = useCallback((canvas: HTMLElement) => {
-    const navigationViewport = getNavigationViewport(canvas, rightRailRef.current, zoomToolbarRef.current);
-    return cameraViewport({
-      cameraX: cameraRef.current.x,
-      cameraY: cameraRef.current.y,
-      zoom: zoomRef.current,
-      viewportLeft: navigationViewport.left,
-      viewportTop: navigationViewport.top,
-      viewportWidth: navigationViewport.width,
-      viewportHeight: navigationViewport.height
-    });
-  }, []);
-
   const updateRoutes = useCallback(() => {
     const inner = canvasInnerRef.current;
     if (!inner) return;
@@ -397,12 +393,29 @@ export function ArchitectureWorkspace({ backend }: Props) {
     const surface = minimapSurfaceRef.current;
     if (!canvas || !surface) return;
 
-    const viewport = currentCameraViewport(canvas);
-    const metrics = minimapMetrics({
-      surfaceWidth: surface.clientWidth,
-      surfaceHeight: surface.clientHeight,
-      bounds: minimapBounds(canvasLayout.width, canvasLayout.height)
+    const navigationViewport =
+      !commit && navigationViewportRef.current
+        ? navigationViewportRef.current
+        : getNavigationViewport(canvas, rightRailRef.current, zoomToolbarRef.current);
+    navigationViewportRef.current = navigationViewport;
+    const viewport = cameraViewport({
+      cameraX: cameraRef.current.x,
+      cameraY: cameraRef.current.y,
+      zoom: zoomRef.current,
+      viewportLeft: navigationViewport.left,
+      viewportTop: navigationViewport.top,
+      viewportWidth: navigationViewport.width,
+      viewportHeight: navigationViewport.height
     });
+    const metrics =
+      !commit && minimapMetricsRef.current
+        ? minimapMetricsRef.current
+        : minimapMetrics({
+            surfaceWidth: surface.clientWidth,
+            surfaceHeight: surface.clientHeight,
+            bounds: minimapBounds(canvasLayout.width, canvasLayout.height)
+          });
+    minimapMetricsRef.current = metrics;
     const nextViewport = minimapViewportRect({
       viewport,
       metrics,
@@ -418,7 +431,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
       viewportElement.classList.toggle("is-clipped", nextViewport.clipped);
     }
     if (commit) setMiniViewport(nextViewport);
-  }, [canvasLayout.height, canvasLayout.width, currentCameraViewport]);
+  }, [canvasLayout.height, canvasLayout.width]);
 
   updateMinimapViewportRef.current = updateMinimapViewport;
 
@@ -433,6 +446,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
       surfaceHeight: surface.clientHeight,
       bounds: minimapBounds(canvasLayout.width, canvasLayout.height)
     });
+    minimapMetricsRef.current = metrics;
     const shapes: MiniShape[] = [];
     for (const element of inner.querySelectorAll<HTMLElement>(".boundary, .service, .event-bus")) {
       const rect = getBaseRect(element, inner);
@@ -456,7 +470,7 @@ export function ArchitectureWorkspace({ backend }: Props) {
     }
     setMiniShapes(shapes);
     updateMinimapViewport();
-  }, [canvasLayout.height, canvasLayout.width, currentCameraViewport, selectedNodeId, updateMinimapViewport]);
+  }, [canvasLayout.height, canvasLayout.width, selectedNodeId, updateMinimapViewport]);
 
   const requestCanvasMetricsUpdate = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -1066,6 +1080,11 @@ export function ArchitectureWorkspace({ backend }: Props) {
 
   const onCanvasPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 && event.button !== 1) return;
+    navigationViewportRef.current = getNavigationViewport(
+      event.currentTarget,
+      rightRailRef.current,
+      zoomToolbarRef.current
+    );
     panStartRef.current = {
       x: event.clientX,
       y: event.clientY,
@@ -1113,6 +1132,12 @@ export function ArchitectureWorkspace({ backend }: Props) {
       surfaceHeight: surface.clientHeight,
       bounds: minimapBounds(canvasLayout.width, canvasLayout.height)
     });
+    navigationViewportRef.current = getNavigationViewport(
+      canvas,
+      rightRailRef.current,
+      zoomToolbarRef.current
+    );
+    minimapMetricsRef.current = metrics;
     minimapDragRef.current = {
       offsetX: fromViewport && viewportRect ? event.clientX - viewportRect.left : (viewportRect?.width ?? 18) / 2,
       offsetY: fromViewport && viewportRect ? event.clientY - viewportRect.top : (viewportRect?.height ?? 18) / 2,
@@ -1146,7 +1171,9 @@ export function ArchitectureWorkspace({ backend }: Props) {
     if (!canvas || !surface || !drag) return;
 
     const surfaceRect = surface.getBoundingClientRect();
-    const navigationViewport = getNavigationViewport(canvas, rightRailRef.current, zoomToolbarRef.current);
+    const navigationViewport =
+      navigationViewportRef.current ??
+      getNavigationViewport(canvas, rightRailRef.current, zoomToolbarRef.current);
     const graphLeft = (clientX - surfaceRect.left - drag.offsetX - drag.metrics.offsetX) / drag.metrics.scale;
     const graphTop = (clientY - surfaceRect.top - drag.offsetY - drag.metrics.offsetY) / drag.metrics.scale;
     const nextCameraOffset = {
