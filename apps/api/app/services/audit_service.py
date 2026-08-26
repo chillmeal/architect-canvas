@@ -6,11 +6,12 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.analysis.orchestrator import AuditOrchestrator
+from app.analysis.orchestrator import AuditOrchestrator, AuditScope
 from app.core.config import AppConfig
 from app.core.errors import AppError
 from app.domain.enums import AuditStageName, AuditStatus
-from app.infrastructure.db.models import AuditRecord
+from app.infrastructure.agent_cli import CliAgentRunner
+from app.infrastructure.db.models import AuditRecord, AutomatedSystemRecord
 from app.infrastructure.db.repositories import (
     AuditEventPage,
     AuditEventRepository,
@@ -20,7 +21,6 @@ from app.infrastructure.db.repositories import (
     RepositoryStateRepository,
 )
 from app.infrastructure.db.session import session_scope
-from app.infrastructure.llm import LlmProvider
 from app.infrastructure.queue.in_memory import (
     AuditJobContext,
     DuplicateActiveAuditError,
@@ -49,13 +49,13 @@ class AuditService:
         session_factory: sessionmaker[Session],
         config: AppConfig,
         audit_queue: InMemoryAuditQueue,
-        llm_provider: LlmProvider,
+        agent_runner: CliAgentRunner,
     ) -> None:
         self._session = session
         self._session_factory = session_factory
         self._config = config
         self._audit_queue = audit_queue
-        self._llm_provider = llm_provider
+        self._agent_runner = agent_runner
         self._projects = ProjectRepository(session)
         self._repository_states = RepositoryStateRepository(session)
         self._audits = AuditRepository(session)
@@ -226,7 +226,7 @@ class AuditService:
         return AuditIssuePage(issues=(), next_offset=None)
 
     async def _run_audit(self, context: AuditJobContext) -> None:
-        orchestrator = AuditOrchestrator(config=self._config, provider=self._llm_provider)
+        orchestrator = AuditOrchestrator(config=self._config, agent_runner=self._agent_runner)
 
         def on_stage(
             status: AuditStatus,
@@ -254,14 +254,26 @@ class AuditService:
                 audit = audits.get_audit(context.audit_id)
                 if project is None or audit is None:
                     raise RuntimeError("Audit project or audit record is missing")
+                system = (
+                    read_session.get(AutomatedSystemRecord, project.automated_system_id)
+                    if project.automated_system_id
+                    else None
+                )
                 repository_root = project.repository_root
                 repository_state_id = audit.repository_state_id
+                scope = AuditScope(
+                    automated_system_id=project.automated_system_id,
+                    automated_system_name=system.name if system is not None else None,
+                    functional_subsystem_id=project.project_id,
+                    functional_subsystem_name=project.name,
+                )
 
             result = await orchestrator.run(
                 project_id=context.project_id,
                 audit_id=context.audit_id,
                 repository_state_id=repository_state_id,
                 repository_root=repository_root,
+                scope=scope,
                 cancellation_token=context.cancellation_token,
                 on_stage=on_stage,
             )
@@ -280,13 +292,13 @@ class AuditService:
                     ]
                     audits.update_status(
                         audit_id=context.audit_id,
-                        status=AuditStatus.COMPLETED_WITH_WARNINGS,
+                        status=AuditStatus.FAILED,
                         summary=summary,
                     )
                     events.append_event(
                         audit_id=context.audit_id,
-                        event_type="AUDIT_COMPLETED",
-                        message="Audit completed, but graph publication was blocked by validation",
+                        event_type="AUDIT_PIPELINE_FAILED",
+                        message="Audit graph failed structural validation",
                         payload={"published": False},
                     )
                     return
@@ -327,13 +339,16 @@ class AuditService:
     @staticmethod
     def _pipeline_summary(result, *, snapshot_id: str | None) -> dict[str, Any]:
         return {
-            "pipeline": "real",
+            "pipeline": "gitops_gigacode",
             "snapshot_id": snapshot_id,
-            "unit_count": result.unit_count,
-            "indexed_file_count": sum(1 for item in result.file_index.files if item.readable),
-            "raw_candidate_count": result.raw_candidate_count,
-            "normalized_candidate_count": result.normalized_candidate_count,
-            "validated_candidate_count": result.validated_candidate_count,
+            "inventory_service_count": result.inventory_count,
+            "etalon_config_count": result.configured_service_count,
+            "agent_analyzed_service_count": result.analyzed_service_count,
+            "agent_failed_service_count": result.failed_agent_service_count,
+            "raw_fact_count": result.raw_fact_count,
+            "validated_fact_count": result.validated_fact_count,
+            "rejected_fact_count": result.rejected_fact_count,
+            "resolved_relation_count": result.resolved_relation_count,
             "published_node_count": len(result.assembly.snapshot.nodes),
             "published_edge_count": len(result.assembly.snapshot.edges),
             "review_candidate_count": len(result.assembly.debug_candidates),
@@ -352,28 +367,18 @@ class AuditService:
             summary = dict(audit.summary)
             summary.update(
                 {
-                    "pipeline": "real",
+                    "pipeline": "gitops_gigacode",
                     "error": {"type": type(exc).__name__, "message": str(exc)},
                 }
             )
-            if current in {AuditStatus.SCANNING, AuditStatus.DISCOVERING}:
+            if current not in {
+                AuditStatus.COMPLETED,
+                AuditStatus.COMPLETED_WITH_WARNINGS,
+                AuditStatus.FAILED,
+                AuditStatus.CANCELLED,
+                AuditStatus.INTERRUPTED,
+            }:
                 audits.update_status(audit_id=audit_id, status=AuditStatus.FAILED, summary=summary)
-            else:
-                # The current state machine models late-stage failures as partial results.
-                if current in {AuditStatus.ANALYZING, AuditStatus.VALIDATING}:
-                    audits.update_status(audit_id=audit_id, status=AuditStatus.PARTIAL, summary=summary)
-                    audits.update_status(audit_id=audit_id, status=AuditStatus.ASSEMBLING, summary=summary)
-                    audits.update_status(
-                        audit_id=audit_id,
-                        status=AuditStatus.COMPLETED_WITH_WARNINGS,
-                        summary=summary,
-                    )
-                elif current == AuditStatus.ASSEMBLING:
-                    audits.update_status(
-                        audit_id=audit_id,
-                        status=AuditStatus.COMPLETED_WITH_WARNINGS,
-                        summary=summary,
-                    )
             events.append_event(
                 audit_id=audit_id,
                 event_type="AUDIT_PIPELINE_FAILED",

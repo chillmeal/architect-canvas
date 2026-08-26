@@ -4,8 +4,8 @@ from fastapi import Request
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import AppConfig
+from app.infrastructure.agent_cli import CliAgentRunner, GigaCodeCliRunner
 from app.infrastructure.db.session import session_scope
-from app.infrastructure.llm import GigaChatProvider, LlmProvider
 from app.infrastructure.queue.in_memory import InMemoryAuditQueue
 
 
@@ -23,13 +23,18 @@ def get_session_factory(request: Request) -> sessionmaker[Session]:
     return request.app.state.session_factory
 
 
-def get_llm_provider(request: Request) -> LlmProvider:
-    llm_provider = getattr(request.app.state, "llm_provider", None)
-    if llm_provider is not None:
-        return llm_provider
-    llm_provider = GigaChatProvider.from_config(request.app.state.config)
-    request.app.state.llm_provider = llm_provider
-    return llm_provider
+def get_agent_runner(request: Request) -> CliAgentRunner:
+    runner = getattr(request.app.state, "agent_runner", None)
+    if runner is not None:
+        return runner
+    config = request.app.state.config
+    runner = GigaCodeCliRunner(
+        executable=config.agent_cli_executable,
+        timeout_seconds=config.agent_cli_timeout_seconds,
+        max_result_bytes=config.agent_cli_max_result_bytes,
+    )
+    request.app.state.agent_runner = runner
+    return runner
 
 
 def get_audit_queue(request: Request) -> InMemoryAuditQueue:

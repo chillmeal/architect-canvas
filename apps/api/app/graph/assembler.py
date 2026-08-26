@@ -43,9 +43,12 @@ class GraphAssemblyInput:
     audit_id: str
     repository_state_id: str
     candidates: tuple[ValidatedCandidateFact, ...]
+    deterministic_nodes: tuple[GraphNode, ...] = ()
+    deterministic_edges: tuple[GraphEdge, ...] = ()
     issues: tuple[ValidationIssue, ...] = ()
     schema_version: str = "0.1.0"
     allow_implicit_functional_subsystem_root: bool = False
+    require_gitops_hierarchy: bool = False
 
 
 @dataclass(frozen=True)
@@ -85,18 +88,19 @@ class GraphAssembler:
             if item.validation_record.final_state not in PUBLISHABLE_STATES
         )
 
-        nodes = tuple(
+        candidate_nodes = tuple(
             _candidate_to_node(item)
             for item in publishable_candidates
             if item.candidate.fact_kind == "NODE"
         )
+        nodes = (*assembly_input.deterministic_nodes, *candidate_nodes)
 
         node_id_by_stable_key = {
             node.stable_key: node.node_id
             for node in nodes
         }
 
-        edges = tuple(
+        candidate_edges = tuple(
             _candidate_to_edge(
                 item,
                 node_id_by_stable_key,
@@ -104,6 +108,7 @@ class GraphAssembler:
             for item in publishable_candidates
             if item.candidate.fact_kind == "EDGE"
         )
+        edges = (*assembly_input.deterministic_edges, *candidate_edges)
 
         snapshot = GraphSnapshot(
             schema_version=assembly_input.schema_version,
@@ -132,6 +137,7 @@ class GraphAssembler:
                 allow_implicit_functional_subsystem_root=(
                     assembly_input.allow_implicit_functional_subsystem_root
                 ),
+                require_gitops_hierarchy=assembly_input.require_gitops_hierarchy,
             )
         )
 

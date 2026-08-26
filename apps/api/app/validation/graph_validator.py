@@ -14,6 +14,7 @@ class GraphValidationInput:
     previous_confirmed_stable_keys: frozenset[str] = frozenset()
     max_confirmed_disappearance_ratio: float = 0.5
     allow_implicit_functional_subsystem_root: bool = False
+    require_gitops_hierarchy: bool = False
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,9 @@ class GraphLevelValidator:
         issues.extend(self._impossible_edge_types(snapshot.edges, nodes_by_id))
         issues.extend(self._one_active_parent(snapshot.edges))
         issues.extend(self._acyclic_containment(snapshot.edges))
+
+        if validation_input.require_gitops_hierarchy:
+            issues.extend(self._gitops_hierarchy(snapshot.nodes, snapshot.edges))
 
         if not validation_input.allow_implicit_functional_subsystem_root:
             issues.extend(
@@ -214,14 +218,9 @@ class GraphLevelValidator:
                     )
                 )
 
-            if (
-                edge.edge_type
-                in {
-                    EdgeType.ASYNC_PUBLISH,
-                    EdgeType.ASYNC_SUBSCRIBE,
-                }
-                and target.node_type != NodeType.TOPIC
-            ):
+            if self._is_direct_kafka_service_relation(edge, source, target):
+                continue
+            if edge.edge_type in {EdgeType.ASYNC_PUBLISH, EdgeType.ASYNC_SUBSCRIBE} and target.node_type != NodeType.TOPIC:
                 issues.append(
                     _issue(
                         ReasonCode.INVALID_EDGE_DIRECTION,
@@ -232,6 +231,19 @@ class GraphLevelValidator:
                 )
 
         return issues
+
+    def _is_direct_kafka_service_relation(
+        self,
+        edge: GraphEdge,
+        source: GraphNode,
+        target: GraphNode,
+    ) -> bool:
+        return (
+            edge.edge_type == EdgeType.ASYNC_PUBLISH
+            and edge.metadata.get("transport") == "Kafka"
+            and source.node_type == NodeType.MICROSERVICE
+            and target.node_type == NodeType.MICROSERVICE
+        )
 
     def _one_active_parent(
         self,
@@ -352,6 +364,64 @@ class GraphLevelValidator:
                 {"root_node_ids": sorted(roots)},
             )
         ]
+
+    def _gitops_hierarchy(
+        self,
+        nodes: tuple[GraphNode, ...],
+        edges: tuple[GraphEdge, ...],
+    ) -> list[ValidationIssue]:
+        nodes_by_id = {node.node_id: node for node in nodes}
+        parent_by_child = {
+            edge.target_node_id: edge.source_node_id
+            for edge in edges
+            if edge.edge_type == EdgeType.CONTAINS
+        }
+        systems = [node for node in nodes if node.node_type == NodeType.AUTOMATED_SYSTEM]
+        subsystems = [node for node in nodes if node.node_type == NodeType.FUNCTIONAL_SUBSYSTEM]
+        issues: list[ValidationIssue] = []
+        if len(systems) != 1:
+            issues.append(
+                _issue(
+                    ReasonCode.HARD_INVARIANT_VIOLATION,
+                    ValidationState.REJECTED,
+                    "GitOps graph must contain exactly one automated system",
+                    {"automated_system_count": len(systems)},
+                )
+            )
+        if len(subsystems) != 1:
+            issues.append(
+                _issue(
+                    ReasonCode.HARD_INVARIANT_VIOLATION,
+                    ValidationState.REJECTED,
+                    "GitOps graph must contain exactly one functional subsystem",
+                    {"functional_subsystem_count": len(subsystems)},
+                )
+            )
+        for subsystem in subsystems:
+            parent = nodes_by_id.get(parent_by_child.get(subsystem.node_id, ""))
+            if parent is None or parent.node_type != NodeType.AUTOMATED_SYSTEM:
+                issues.append(
+                    _issue(
+                        ReasonCode.INVALID_PARENT_TYPE,
+                        ValidationState.REJECTED,
+                        "Functional subsystem must be contained by the automated system",
+                        {"node_id": subsystem.node_id},
+                    )
+                )
+        for node in nodes:
+            if node.node_type not in {NodeType.MICROSERVICE, NodeType.EXTERNAL_SYSTEM}:
+                continue
+            parent = nodes_by_id.get(parent_by_child.get(node.node_id, ""))
+            if parent is None or parent.node_type != NodeType.FUNCTIONAL_SUBSYSTEM:
+                issues.append(
+                    _issue(
+                        ReasonCode.INVALID_PARENT_TYPE,
+                        ValidationState.REJECTED,
+                        "GitOps service dependency must be contained by the functional subsystem",
+                        {"node_id": node.node_id},
+                    )
+                )
+        return issues
 
     def _orphan_nodes(
         self,

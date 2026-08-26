@@ -1,1 +1,0 @@
-"""Independent relation validator boundary."""

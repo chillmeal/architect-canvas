@@ -1,4 +1,3 @@
-import hashlib
 import subprocess
 import time
 from pathlib import Path
@@ -8,186 +7,171 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 
 from app.core.config import AppConfig
-from app.infrastructure.llm import FakeLlmProvider, FakeStructuredResponse, LlmModelInfo
+from app.infrastructure.agent_cli import (
+    CliInteractionEvidence,
+    CliInteractionFact,
+    CliInteractionFacts,
+    CliTimeoutError,
+    FakeCliAgentRunner,
+    InteractionKind,
+)
 from app.main import create_app
 
 
-def test_real_audit_pipeline_publishes_llm_discovered_graph(tmp_path: Path) -> None:
+def test_gitops_audit_publishes_hierarchy_and_direct_kafka_relation(tmp_path: Path) -> None:
     repository = create_repository(tmp_path / "repo")
-
-    deployment_text = (
-        "apiVersion: apps/v1\n"
-        "kind: Deployment\n"
-        "metadata:\n"
-        "  name: payments-service\n"
-    )
-    (repository / "deployment.yaml").write_bytes(
-        deployment_text.encode("utf-8")
-    )
-    git(repository, "add", "deployment.yaml")
-    git(repository, "commit", "-m", "add service deployment")
-
-    file_hash = hashlib.sha256(deployment_text.encode("utf-8")).hexdigest()
-    fragment = deployment_text.rstrip("\n")
-    fragment_hash = f"sha256:{hashlib.sha256(fragment.encode('utf-8')).hexdigest()}"
-
-    evidence = {
-        "evidence_id": "ev-deployment",
-        "relative_path": "deployment.yaml",
-        "file_hash": file_hash,
-        "line_start": 1,
-        "line_end": 4,
-        "fragment_hash": fragment_hash,
-        "source_type": "DEPLOYMENT",
-        "strength": "STRONG",
-        "analysis_unit_id": "unit-root",
-    }
-
-    provider = FakeLlmProvider(
-        models=(
-            LlmModelInfo(
-                model_id="fake-chat",
-                owned_by="test",
-                capabilities=("chat",),
+    runner = FakeCliAgentRunner(
+        {
+            "publisher": CliInteractionFacts(
+                service_id="publisher",
+                facts=(
+                    CliInteractionFact(
+                        kind=InteractionKind.KAFKA_PRODUCE,
+                        resource_identifier="payments",
+                        broker_scope="cluster-a",
+                        evidence=CliInteractionEvidence(
+                            path="prom_etalon_vars/publisher.yaml",
+                            yaml_path="kafka.topic",
+                            fragment="topic: payments",
+                        ),
+                    ),
+                ),
             ),
-        )
+            "consumer": CliInteractionFacts(
+                service_id="consumer",
+                facts=(
+                    CliInteractionFact(
+                        kind=InteractionKind.KAFKA_CONSUME,
+                        resource_identifier="payments",
+                        broker_scope="cluster-a",
+                        evidence=CliInteractionEvidence(
+                            path="prom_etalon_vars/consumer.yaml",
+                            yaml_path="kafka.topic",
+                            fragment="topic: payments",
+                        ),
+                    ),
+                ),
+            ),
+        }
     )
-
-    provider.enqueue_structured_response(
-        FakeStructuredResponse(
-            payload={
-                "candidates": [],
-                "unresolved_questions": [
-                    {
-                        "question_id": "discovery-complete",
-                        "message": "Detailed component extraction delegated to analysis stage",
-                        "related_paths": ["deployment.yaml"],
-                    }
-                ],
-            }
-        )
-    )
-
-    provider.enqueue_structured_response(
-        FakeStructuredResponse(
-            payload={
-                "facts": [
-                    {
-                        "fact_id": "fact-payments-service",
-                        "fact_kind": "NODE",
-                        "candidate_schema_version": "0.1.0",
-                        "node_type": "MICROSERVICE",
-                        "name": "payments-service",
-                        "evidence": [evidence],
-                        "metadata": {
-                            "repository_path": ".",
-                            "deployment_name": "payments-service",
-                        },
-                    }
-                ],
-                "unresolved_questions": [],
-            }
-        )
-    )
-
-    provider.enqueue_structured_response(
-        FakeStructuredResponse(
-            payload={
-                "decision": "SUPPORTED",
-                "reason_codes": [],
-                "message": "The deployment manifest directly supports this microservice",
-            }
-        )
-    )
-
     database_url = f"sqlite:///{tmp_path / 'pipeline.db'}"
     run_migrations(database_url)
-
     config = AppConfig(
         app_env="test",
         database_url=database_url,
         repository_allowed_roots=(tmp_path,),
     )
 
-    with TestClient(create_app(config=config, llm_provider=provider)) as client:
-        project_response = client.post(
-            "/api/v1/projects",
-            json={
-                "name": "Payments",
-                "repository_path": str(repository),
-            },
+    with TestClient(create_app(config=config, agent_runner=runner)) as client:
+        system = client.post("/api/v1/automated-systems", json={"name": "Core AS"}).json()
+        subsystem = client.post(
+            f"/api/v1/automated-systems/{system['automated_system_id']}/functional-subsystems",
+            json={"name": "Payments FP", "repository_path": str(repository)},
+        ).json()
+        audit_response = client.post(
+            f"/api/v1/projects/{subsystem['functional_subsystem_id']}/audits"
         )
-        assert project_response.status_code == 201
-        project_id = project_response.json()["project_id"]
-
-        audit_response = client.post(f"/api/v1/projects/{project_id}/audits")
         assert audit_response.status_code == 201
-
         audit_id = audit_response.json()["audit_id"]
         audit = wait_for_terminal_audit(client, audit_id)
         graph_response = client.get(f"/api/v1/audits/{audit_id}/graph")
 
     assert audit["status"] == "COMPLETED"
-    assert audit["summary"]["pipeline"] == "real"
-    assert audit["summary"]["published_node_count"] == 1
-
-    assert graph_response.status_code == 200
+    assert audit["summary"]["pipeline"] == "gitops_gigacode"
+    assert audit["summary"]["inventory_service_count"] == 2
+    assert audit["summary"]["resolved_relation_count"] == 1
     graph = graph_response.json()
-
-    assert [(node["name"], node["node_type"]) for node in graph["nodes"]] == [
-        ("payments-service", "MICROSERVICE")
-    ]
-
-    assert [request.model for request in provider.requests] == [
-        "fake-chat",
-        "fake-chat",
-        "fake-chat",
-    ]
-
-
-def wait_for_terminal_audit(
-    client: TestClient,
-    audit_id: str,
-) -> dict[str, object]:
-    terminal = {
-        "COMPLETED",
-        "COMPLETED_WITH_WARNINGS",
-        "FAILED",
-        "CANCELLED",
+    assert {node["node_type"] for node in graph["nodes"]} == {
+        "AUTOMATED_SYSTEM",
+        "FUNCTIONAL_SUBSYSTEM",
+        "MICROSERVICE",
     }
+    assert [edge["edge_type"] for edge in graph["edges"]].count("ASYNC_PUBLISH") == 1
+    assert not any(node["node_type"] == "TOPIC" for node in graph["nodes"])
+    assert [request.service_id for request in runner.requests] == ["consumer", "publisher"]
 
+
+def test_one_service_agent_failure_keeps_all_eighteen_inventory_services(tmp_path: Path) -> None:
+    repository = create_many_service_repository(tmp_path / "many-repo", service_count=18)
+    results = {
+        f"service-{index}": CliInteractionFacts(service_id=f"service-{index}")
+        for index in range(18)
+    }
+    results["service-7"] = CliTimeoutError("simulated timeout")
+    runner = FakeCliAgentRunner(results)
+    database_url = f"sqlite:///{tmp_path / 'many.db'}"
+    run_migrations(database_url)
+    config = AppConfig(
+        app_env="test",
+        database_url=database_url,
+        repository_allowed_roots=(tmp_path,),
+    )
+
+    with TestClient(create_app(config=config, agent_runner=runner)) as client:
+        system = client.post("/api/v1/automated-systems", json={"name": "Core AS"}).json()
+        subsystem = client.post(
+            f"/api/v1/automated-systems/{system['automated_system_id']}/functional-subsystems",
+            json={"name": "Large FP", "repository_path": str(repository)},
+        ).json()
+        audit_id = client.post(
+            f"/api/v1/projects/{subsystem['functional_subsystem_id']}/audits"
+        ).json()["audit_id"]
+        audit = wait_for_terminal_audit(client, audit_id)
+        graph = client.get(f"/api/v1/audits/{audit_id}/graph").json()
+
+    assert audit["status"] == "COMPLETED_WITH_WARNINGS"
+    assert audit["summary"]["inventory_service_count"] == 18
+    assert audit["summary"]["agent_failed_service_count"] == 1
+    assert len(graph["nodes"]) == 20
+    assert "AGENT_ANALYSIS_FAILED:service-7:CliTimeoutError" in audit["summary"]["warnings"]
+
+
+def wait_for_terminal_audit(client: TestClient, audit_id: str) -> dict[str, object]:
     for _ in range(200):
         response = client.get(f"/api/v1/audits/{audit_id}")
         assert response.status_code == 200
-
         audit = response.json()
-
-        if audit["status"] in terminal:
+        if audit["status"] in {"COMPLETED", "COMPLETED_WITH_WARNINGS", "FAILED", "CANCELLED"}:
             return audit
-
         time.sleep(0.01)
-
-    events = client.get(f"/api/v1/audits/{audit_id}/events/page").json()
-    raise AssertionError(
-        f"audit did not reach terminal state: {audit}; events={events}"
-    )
+    raise AssertionError("audit did not reach a terminal state")
 
 
 def create_repository(repository: Path) -> Path:
+    files = {
+        "stands/PROM/core/customize/publisher.yaml": "releaseName: publisher\n",
+        "stands/PROM/core/customize/consumer.yaml": "releaseName: consumer\n",
+        "prom_etalon_vars/publisher.yaml": "kafka:\n  topic: payments\n",
+        "prom_etalon_vars/consumer.yaml": "kafka:\n  topic: payments\n",
+    }
     repository.mkdir()
-
+    for relative_path, content in files.items():
+        path = repository / relative_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
     git(repository, "init")
     git(repository, "config", "user.email", "test@example.invalid")
     git(repository, "config", "user.name", "Test User")
+    git(repository, "add", ".")
+    git(repository, "commit", "-m", "fixture")
+    return repository
 
-    (repository / "README.md").write_text(
-        "architecture fixture\n",
-        encoding="utf-8",
-    )
 
-    git(repository, "add", "README.md")
-    git(repository, "commit", "-m", "initial")
-
+def create_many_service_repository(repository: Path, *, service_count: int) -> Path:
+    repository.mkdir()
+    for index in range(service_count):
+        service_id = f"service-{index}"
+        customize = repository / "stands" / "PROM" / "core" / "customize" / f"{service_id}.yaml"
+        customize.parent.mkdir(parents=True, exist_ok=True)
+        customize.write_text(f"releaseName: {service_id}\n", encoding="utf-8")
+        etalon = repository / "prom_etalon_vars" / f"{service_id}.yaml"
+        etalon.parent.mkdir(exist_ok=True)
+        etalon.write_text("enabled: true\n", encoding="utf-8")
+    git(repository, "init")
+    git(repository, "config", "user.email", "test@example.invalid")
+    git(repository, "config", "user.name", "Test User")
+    git(repository, "add", ".")
+    git(repository, "commit", "-m", "many services")
     return repository
 
 

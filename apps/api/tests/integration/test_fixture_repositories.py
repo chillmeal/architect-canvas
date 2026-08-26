@@ -13,7 +13,6 @@ SECRET_MARKERS = (
     "Authorization: Bearer",
     "password=",
     "client_secret",
-    "GIGACHAT_CREDENTIALS",
 )
 
 

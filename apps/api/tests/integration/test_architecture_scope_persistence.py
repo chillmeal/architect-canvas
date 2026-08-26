@@ -4,9 +4,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.core.config import AppConfig
+from app.infrastructure.agent_cli import FakeCliAgentRunner
 from app.infrastructure.db.models import AutomatedSystemRecord, Base, ProjectRecord
 from app.infrastructure.db.session import create_session_factory, create_sqlite_engine
-from app.infrastructure.llm import FakeLlmProvider
 from app.main import create_app
 from app.services.architecture_scope_service import ArchitectureScopeService
 
@@ -88,7 +88,7 @@ def test_architecture_scope_api_crud_uses_persisted_ids(tmp_path) -> None:
     engine = create_sqlite_engine(config.database_url)
     Base.metadata.create_all(engine)
 
-    with TestClient(create_app(config=config, llm_provider=FakeLlmProvider())) as client:
+    with TestClient(create_app(config=config, agent_runner=FakeCliAgentRunner())) as client:
         system_response = client.post(
             "/api/v1/automated-systems",
             headers={"Idempotency-Key": "system-api-key"},

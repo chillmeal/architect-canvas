@@ -4,11 +4,10 @@ Local MVP for auditing a repository and building a versioned architecture graph.
 
 The main architecture contract is [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 The working task specification is [docs/WORKING_SPEC.md](docs/WORKING_SPEC.md).
-Manual real-provider checks are documented in [docs/GIGACHAT_SMOKE_TEST.md](docs/GIGACHAT_SMOKE_TEST.md).
 
 ## Applications
 
-- `apps/api` — FastAPI backend, audit orchestration, validation, persistence, and LLM provider boundary.
+- `apps/api` — FastAPI backend, GitOps audit orchestration, validation, persistence, and the local GigaCode CLI boundary.
 - `apps/web` — React frontend for project setup, audit progress, graph viewing, and manual revisions.
 
 ## Bootstrap Goal
@@ -49,11 +48,11 @@ cp .env.example .env
 At minimum set:
 
 ```dotenv
-GIGACHAT_CREDENTIALS=<your credentials>
 REPOSITORY_ALLOWED_ROOTS=/absolute/path/to/parent/directory/with/repos
+AGENT_CLI_EXECUTABLE=gigacode
 ```
 
-On Windows, `REPOSITORY_ALLOWED_ROOTS` can be a normal absolute path such as `C:\work\repos`. Multiple allowed roots are separated by `;`. The three `GIGACHAT_MODEL_*` values may stay empty: the audit pipeline resolves an available chat model through `/models`. Keep `GIGACHAT_AUTH_URL=https://ngw.devices.sberbank.ru:9443/api/v2/oauth` unless your approved corporate gateway explicitly provides another OAuth endpoint. If Python reports a certificate verification error, set `GIGACHAT_CA_BUNDLE_FILE` to the approved CA bundle instead of disabling TLS verification.
+`gigacode` is an external workstation prerequisite. It must be available in `PATH` (or set `AGENT_CLI_EXECUTABLE` to its executable path) before an audit is started. The process is run from the audited repository root without command-line arguments; the backend supplies a prompt through stdin and requires a strict JSON result file. On Windows, `REPOSITORY_ALLOWED_ROOTS` can be a normal absolute path such as `C:\work\repos`; multiple roots are separated by `;`.
 
 Keep real credentials only in `.env` or another local secret store. `.env` is ignored by Git. For the MVP, run the API natively when auditing host repositories; Docker requires those repository directories to be mounted into the container explicitly.
 

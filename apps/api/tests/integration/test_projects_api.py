@@ -14,7 +14,6 @@ from app.infrastructure.db.repositories import (
     RepositoryStateRepository,
 )
 from app.infrastructure.db.session import session_scope
-from app.infrastructure.llm import FakeLlmProvider
 from app.main import create_app
 from app.services.project_service import ProjectService
 
@@ -117,21 +116,21 @@ def test_projects_api_preflight_rejects_non_git_without_flag(tmp_path: Path) -> 
     assert_preflight_failure(response, "GIT_METADATA")
 
 
-def test_projects_api_preflight_allows_unhealthy_llm_provider(tmp_path: Path) -> None:
+def test_projects_api_preflight_does_not_require_agent_cli(tmp_path: Path) -> None:
     repository = init_git_repository(tmp_path / "repo")
     (repository / "README.md").write_text("hello\n", encoding="utf-8")
     git(repository, "add", "README.md")
     git(repository, "commit", "-m", "initial")
-    client = make_client(tmp_path, llm_provider=FakeLlmProvider(healthy=False))
+    client = make_client(tmp_path)
 
     response = client.post(
         "/api/v1/projects",
-        json={"name": "LLM Down", "repository_path": str(repository)},
+        json={"name": "CLI Not Checked", "repository_path": str(repository)},
     )
 
     assert response.status_code == 201
     body = response.json()
-    assert body["name"] == "LLM Down"
+    assert body["name"] == "CLI Not Checked"
     assert body["repository_name"] == "repo"
 
 
@@ -199,7 +198,7 @@ def test_projects_api_rejects_patch_during_active_audit(tmp_path: Path) -> None:
             status=AuditStatus.SCANNING,
         )
         project_id = project.project_id
-    client = TestClient(create_app(config=config, llm_provider=FakeLlmProvider()))
+    client = TestClient(create_app(config=config))
 
     response = client.patch(f"/api/v1/projects/{project_id}", json={"name": "Blocked"})
 
@@ -211,7 +210,6 @@ def make_client(
     tmp_path: Path,
     *,
     allowed_roots: tuple[Path, ...] | None = None,
-    llm_provider: FakeLlmProvider | None = None,
     audit_require_clean_git: bool = False,
 ) -> TestClient:
     database_url = f"sqlite:///{tmp_path / 'api.db'}"
@@ -222,7 +220,7 @@ def make_client(
         repository_allowed_roots=allowed_roots or (tmp_path,),
         audit_require_clean_git=audit_require_clean_git,
     )
-    return TestClient(create_app(config=config, llm_provider=llm_provider or FakeLlmProvider()))
+    return TestClient(create_app(config=config))
 
 
 def create_migrated_session_factory(tmp_path: Path):
@@ -234,7 +232,6 @@ def create_migrated_session_factory(tmp_path: Path):
             database_url=database_url,
             repository_allowed_roots=(tmp_path,),
         ),
-        llm_provider=FakeLlmProvider(),
     )
     return app.state.session_factory
 

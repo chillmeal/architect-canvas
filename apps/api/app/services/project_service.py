@@ -18,7 +18,6 @@ from app.infrastructure.db.repositories import (
     ProjectRepository,
     RepositoryStateRepository,
 )
-from app.infrastructure.llm import LlmProvider
 from app.infrastructure.repository.git_metadata import (
     GitMetadataError,
     GitMetadataReader,
@@ -69,11 +68,9 @@ class ProjectService:
         *,
         session: Session,
         config: AppConfig,
-        llm_provider: LlmProvider | None = None,
     ) -> None:
         self._session = session
         self._config = config
-        self._llm_provider = llm_provider
         self._projects = ProjectRepository(session)
         self._repository_states = RepositoryStateRepository(session)
         self._audits = AuditRepository(session)

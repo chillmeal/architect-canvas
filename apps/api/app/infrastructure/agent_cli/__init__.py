@@ -1,0 +1,31 @@
+from app.infrastructure.agent_cli.contracts import (
+    CliAgentError,
+    CliAgentRequest,
+    CliAgentRunner,
+    CliExecutableMissingError,
+    CliInteractionEvidence,
+    CliInteractionFact,
+    CliInteractionFacts,
+    CliProcessError,
+    CliResultInvalidError,
+    CliTimeoutError,
+    FakeCliAgentRunner,
+    GigaCodeCliRunner,
+    InteractionKind,
+)
+
+__all__ = [
+    "CliAgentError",
+    "CliAgentRequest",
+    "CliAgentRunner",
+    "CliExecutableMissingError",
+    "CliInteractionEvidence",
+    "CliInteractionFact",
+    "CliInteractionFacts",
+    "CliProcessError",
+    "CliResultInvalidError",
+    "CliTimeoutError",
+    "FakeCliAgentRunner",
+    "GigaCodeCliRunner",
+    "InteractionKind",
+]

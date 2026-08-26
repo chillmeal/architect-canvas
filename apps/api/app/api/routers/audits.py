@@ -10,15 +10,15 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.dependencies import (
+    get_agent_runner,
     get_app_config,
     get_audit_queue,
-    get_llm_provider,
     get_session,
     get_session_factory,
 )
 from app.core.config import AppConfig
+from app.infrastructure.agent_cli import CliAgentRunner
 from app.infrastructure.db.models import AuditEventRecord, AuditRecord
-from app.infrastructure.llm import LlmProvider
 from app.infrastructure.queue.in_memory import InMemoryAuditQueue
 from app.services.audit_service import AuditService
 
@@ -74,14 +74,14 @@ def get_audit_service(
     session: Annotated[Session, Depends(get_session)],
     session_factory: Annotated[sessionmaker[Session], Depends(get_session_factory)],
     audit_queue: Annotated[InMemoryAuditQueue, Depends(get_audit_queue)],
-    llm_provider: Annotated[LlmProvider, Depends(get_llm_provider)],
+    agent_runner: Annotated[CliAgentRunner, Depends(get_agent_runner)],
 ) -> AuditService:
     return AuditService(
         session=session,
         session_factory=session_factory,
         config=config,
         audit_queue=audit_queue,
-        llm_provider=llm_provider,
+        agent_runner=agent_runner,
     )
 
 

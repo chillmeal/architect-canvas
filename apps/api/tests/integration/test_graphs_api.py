@@ -21,7 +21,6 @@ from app.infrastructure.db.repositories import (
     RepositoryStateRepository,
 )
 from app.infrastructure.db.session import session_scope
-from app.infrastructure.llm import FakeLlmProvider
 from app.main import create_app
 
 
@@ -297,7 +296,6 @@ def create_client(tmp_path: Path, *, database_url: str | None = None) -> TestCli
             database_url=database_url,
             repository_allowed_roots=(tmp_path,),
         ),
-        llm_provider=FakeLlmProvider(),
     )
     return TestClient(app)
 
@@ -310,7 +308,6 @@ def migrate_and_create_app(tmp_path: Path, database_url: str):
             database_url=database_url,
             repository_allowed_roots=(tmp_path,),
         ),
-        llm_provider=FakeLlmProvider(),
     )
 
 

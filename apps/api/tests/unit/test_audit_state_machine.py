@@ -32,16 +32,17 @@ def test_audit_state_machine_matches_architecture_status_diagram() -> None:
             {
                 AuditStatus.VALIDATING,
                 AuditStatus.PARTIAL,
+                AuditStatus.FAILED,
                 AuditStatus.CANCELLED,
                 AuditStatus.INTERRUPTED,
             }
         ),
         AuditStatus.VALIDATING: frozenset(
-            {AuditStatus.ASSEMBLING, AuditStatus.PARTIAL, AuditStatus.INTERRUPTED}
+            {AuditStatus.ASSEMBLING, AuditStatus.PARTIAL, AuditStatus.FAILED, AuditStatus.INTERRUPTED}
         ),
         AuditStatus.PARTIAL: frozenset({AuditStatus.ASSEMBLING}),
         AuditStatus.ASSEMBLING: frozenset(
-            {AuditStatus.COMPLETED, AuditStatus.COMPLETED_WITH_WARNINGS}
+            {AuditStatus.COMPLETED, AuditStatus.COMPLETED_WITH_WARNINGS, AuditStatus.FAILED}
         ),
         AuditStatus.COMPLETED: frozenset(),
         AuditStatus.COMPLETED_WITH_WARNINGS: frozenset(),
@@ -58,7 +59,6 @@ def test_audit_state_machine_matches_architecture_status_diagram() -> None:
         (AuditStatus.SCANNING, AuditStatus.ASSEMBLING),
         (AuditStatus.DISCOVERING, AuditStatus.COMPLETED),
         (AuditStatus.ANALYZING, AuditStatus.COMPLETED),
-        (AuditStatus.ANALYZING, AuditStatus.FAILED),
         (AuditStatus.VALIDATING, AuditStatus.COMPLETED_WITH_WARNINGS),
         (AuditStatus.PARTIAL, AuditStatus.VALIDATING),
         (AuditStatus.ASSEMBLING, AuditStatus.VALIDATING),

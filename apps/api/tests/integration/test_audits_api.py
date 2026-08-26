@@ -6,7 +6,7 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 
 from app.core.config import AppConfig
-from app.infrastructure.llm import FakeLlmProvider
+from app.infrastructure.agent_cli import FakeCliAgentRunner
 from app.main import create_app
 
 
@@ -66,7 +66,11 @@ def test_audits_api_cancel_marks_queued_audit_cancelled(tmp_path: Path) -> None:
     else:
         # The real pipeline may finish before an immediate cancellation request reaches it.
         assert cancel_response.status_code == 409
-        assert status_response.json()["status"] in {"COMPLETED", "COMPLETED_WITH_WARNINGS"}
+        assert status_response.json()["status"] in {
+            "COMPLETED",
+            "COMPLETED_WITH_WARNINGS",
+            "FAILED",
+        }
 
 
 def test_audits_api_retry_rejects_non_retryable_status(tmp_path: Path) -> None:
@@ -80,8 +84,8 @@ def test_audits_api_retry_rejects_non_retryable_status(tmp_path: Path) -> None:
             json={"scope": "failed-unit"},
         )
 
-    assert retry_response.status_code == 409
-    assert retry_response.json()["error_code"] == "AUDIT_RETRY_NOT_ALLOWED"
+    assert retry_response.status_code == 422
+    assert retry_response.json()["error_code"] == "AUDIT_RETRY_SCOPE_UNSUPPORTED"
 
 
 def test_audits_api_issues_are_paginated_empty_until_issue_store_exists(tmp_path: Path) -> None:
@@ -104,7 +108,7 @@ def make_client(tmp_path: Path) -> TestClient:
         database_url=database_url,
         repository_allowed_roots=(tmp_path,),
     )
-    return TestClient(create_app(config=config, llm_provider=FakeLlmProvider()))
+    return TestClient(create_app(config=config, agent_runner=FakeCliAgentRunner()))
 
 
 def create_project(client: TestClient, repository: Path) -> str:

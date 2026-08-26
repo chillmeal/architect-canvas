@@ -26,14 +26,20 @@ ALLOWED_AUDIT_TRANSITIONS = {
         {AuditStatus.ANALYZING, AuditStatus.FAILED, AuditStatus.INTERRUPTED}
     ),
     AuditStatus.ANALYZING: frozenset(
-        {AuditStatus.VALIDATING, AuditStatus.PARTIAL, AuditStatus.CANCELLED, AuditStatus.INTERRUPTED}
+        {
+            AuditStatus.VALIDATING,
+            AuditStatus.PARTIAL,
+            AuditStatus.FAILED,
+            AuditStatus.CANCELLED,
+            AuditStatus.INTERRUPTED,
+        }
     ),
     AuditStatus.VALIDATING: frozenset(
-        {AuditStatus.ASSEMBLING, AuditStatus.PARTIAL, AuditStatus.INTERRUPTED}
+        {AuditStatus.ASSEMBLING, AuditStatus.PARTIAL, AuditStatus.FAILED, AuditStatus.INTERRUPTED}
     ),
     AuditStatus.PARTIAL: frozenset({AuditStatus.ASSEMBLING}),
     AuditStatus.ASSEMBLING: frozenset(
-        {AuditStatus.COMPLETED, AuditStatus.COMPLETED_WITH_WARNINGS}
+        {AuditStatus.COMPLETED, AuditStatus.COMPLETED_WITH_WARNINGS, AuditStatus.FAILED}
     ),
     AuditStatus.COMPLETED: frozenset(),
     AuditStatus.COMPLETED_WITH_WARNINGS: frozenset(),
