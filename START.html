@@ -21,10 +21,10 @@ p,small{color:var(--muted)}
 svg{width:19px;height:19px;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none}
 .local{display:inline-flex;align-items:center;gap:7px;border-radius:30px;padding:7px 13px;background:#e0f0e8;color:#086345;font-size:13px;white-space:nowrap;font-weight:600}
 .grid{display:grid;grid-template-columns:1.6fr 1fr;gap:20px;align-items:start}
-section,aside{min-width:0;border-radius:20px;border:1px solid var(--edge);background:white}
+section,aside{min-width:0;overflow-wrap:anywhere;border-radius:20px;border:1px solid var(--edge);background:white}
 section{padding:0 28px 25px}
 aside{padding:24px}
-.step{padding:23px 0;display:grid;gap:14px}
+.step{padding:23px 0;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 .step+.step{border-top:1px solid #e2ebe7}
 .num{display:grid;place-items:center;color:var(--green);width:28px;height:28px;border-radius:50%;background:var(--mint);font-size:14px;font-weight:650}
 .field{gap:5px;align-items:stretch;flex-direction:column;font-size:13px;font-weight:600}
@@ -48,8 +48,13 @@ button:focus-visible,.file:focus-within,a:focus-visible,summary:focus-visible,in
 .repo input{width:100%;min-width:0;font-size:14px;padding:8px}
 .repo small{font-weight:400}
 .quiet{border:0;color:var(--muted);padding:5px}
+#reportPicker{align-self:flex-start;display:flex;width:fit-content;color:var(--green);padding:4px 0;border:0;background:transparent;min-height:28px;margin-top:13px}
+#reportPicker:hover{text-decoration:underline}
 #foldersList{max-height:240px;overflow:auto}
 #foldersList:empty{display:none}
+#revisionChoices:not(:empty){display:grid;gap:10px;padding:13px 15px;background:#fff7e9;border-radius:12px;max-height:260px;overflow:auto}
+#revisionChoices select{max-width:100%;width:100%;font:inherit;padding:8px;background:white;border:1px solid #decfae;border-radius:8px}
+#revisionChoices p{font-size:14px;color:#79440a}
 details{font-size:14px;color:var(--muted)}
 summary{cursor:pointer;width:fit-content;color:#3e6055;font-weight:500}
 details[open] summary{margin-bottom:9px}
@@ -71,11 +76,13 @@ footer{margin-top:19px;align-items:flex-start;font-size:13px;color:var(--muted)}
 footer details{font-size:13px;width:min(620px,100%)}
 footer p{margin:8px 0;overflow-wrap:anywhere}
 #checksum{font-size:12px}
-.links{display:grid;gap:8px;margin-top:17px}
+.links{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:17px}
 #counts{border:solid var(--edge);border-width:1px 0;margin:19px 0;padding:12px 0;display:grid;gap:6px;font-size:14px;color:var(--muted)}
 #counts b{font-weight:600;color:var(--ink)}
 #standNames{font-size:14px;overflow-wrap:anywhere}
 #feedback{font-size:14px;color:#79440a;background:#fff6e5;padding:11px;border-radius:10px;margin-top:13px}
+#support{display:grid;gap:7px;margin-top:8px}
+#supportSummary{width:100%;resize:vertical;border:1px solid var(--edge);border-radius:9px;padding:9px;background:#f6f9f8;color:var(--ink);font:13px/1.45 Consolas,monospace}
 @media(min-width:811px) and (max-height:850px){main{padding:24px 0}header{margin-bottom:18px}.step{padding:18px 0;gap:11px}section{padding-bottom:20px}.repo{padding:9px 0}.viz{height:114px}}
 progress{width:100%;accent-color:var(--green);margin-top:12px;height:7px}
 [hidden]{display:none!important}
@@ -100,8 +107,9 @@ progress{width:100%;accent-color:var(--green);margin-top:12px;height:7px}
  <div class="step">
   <h2 class="row"><span class="num">2</span> Укажите репозитории</h2>
   <label class="field">Название АС<input id="name" maxlength="100" autocomplete="off" placeholder="Например, Платежи"></label>
-  <p class="hint">Выберите общую папку всех ФП или добавляйте репозитории по одному. Включите папки с чартами и конфигурациями стендов.</p>
+  <p class="hint">Добавьте распакованные репозитории ФП по одному или выберите общую папку. В неё должны входить настройки стендов и файлы развёртывания, например Chart.yaml или kustomization.yaml.</p>
   <div id="foldersList"></div>
+  <div id="revisionChoices"></div>
   <div><label class="file"><svg viewBox="0 0 24 24"><path d="M2 7V5q0-1 2-1h6l2 3h8q2 0 2 2v10q0 1-2 1H4q-2 0-2-2ZM12 10v7M8.5 13.5h7"/></svg>Добавить папку<input type="file" id="folders" webkitdirectory multiple></label></div>
   <details id="extra"><summary>Профиль YAML для нестандартной структуры</summary>
    <p>При первом запуске можно оставить пустым. Выбирайте только проверенный профиль с правилами разбора.</p>
@@ -109,6 +117,8 @@ progress{width:100%;accent-color:var(--green);margin-top:12px;height:7px}
   </details>
  </div>
  <div class="actions"><button class="primary" id="scan" disabled>Построить карту<svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button><button class="quiet" id="reset">Сбросить</button><button id="cancel" hidden>Отменить</button></div>
+ <label id="reportPicker" class="file">Проверить прежний report.json<input id="oldReport" type="file" accept=".json,application/json"></label>
+ <small>Для большого отчёта достаточно выбрать файл. Модуль анализа не нужен.</small>
 </section>
 <aside id="outcome">
  <svg class="viz" viewBox="0 0 310 137" aria-hidden="true">
@@ -128,10 +138,16 @@ progress{width:100%;accent-color:var(--green);margin-top:12px;height:7px}
  <div id="result" hidden>
   <div id="counts"></div><p id="standNames"></p><p id="feedback" hidden></p>
   <div class="links"><a id="viewMap" target="_blank" rel="noopener" class="primary">Открыть карту</a><a id="saveMap" download="map.html">Сохранить карту HTML</a><a id="saveReport" download="report.json">Скачать отчёт JSON</a></div>
+  <div id="support" hidden>
+   <button id="copySummary" aria-describedby="copyState"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-1-1-1H5q-2 0-2 2v10q0 1 2 1"/></svg>Скопировать сводку</button>
+   <textarea id="supportSummary" aria-label="Сводка для поддержки" rows="4" readonly hidden></textarea>
+   <small id="copyState" role="status"></small>
+   <small>Полный отчёт JSON может содержать внутренние данные. Оставьте его на рабочем компьютере.</small>
+  </div>
  </div>
 </aside>
 </div>
-<footer><details><summary>О модуле и обработке данных</summary><p>Используется исполняемый модуль WebAssembly, собранный из исходников Go. Запускайте его только с разрешения вашей организации. Перед анализом проверяется совпадение файла с контрольной суммой комплекта.</p><p>SHA-256 <code id="checksum">bc51e277ca29d5885810738b4c1af5f97d15e533104b22656af9073d411e949f</code></p><p>Выходные файлы могут содержать внутренние имена, адреса и ссылки на источники. Храните их в рабочем контуре.</p></details><span>Локальный анализ · GitOps</span></footer>
+<footer><details><summary>О модуле и обработке данных</summary><p>Используется исполняемый модуль WebAssembly, собранный из исходников Go. Запускайте его только с разрешения вашей организации. Перед анализом проверяется совпадение файла с контрольной суммой комплекта.</p><p>SHA-256 <code id="checksum">5f37855038eb0c97430b8e90fd261dac9fc3d575165850a3763a200d4c721620</code></p><p>Выходные файлы могут содержать внутренние имена, адреса и ссылки на источники. Храните их в рабочем контуре.</p></details><span>Локальный анализ · GitOps</span></footer>
 </main>
 <script type="text/plain" id="runtime">// Copyright 2018 The Go Authors. All rights reserved.
 // Use of this source code is governed by a BSD-style
@@ -715,6 +731,11 @@ progress{width:100%;accent-color:var(--green);margin-top:12px;height:7px}
 self.onmessage=async ({data})=>{
  const stage=text=>postMessage({stage:text})
  const fail=error=>postMessage({error})
+ if(data.oldReport){
+  try{postMessage({old:true,summary:reportSummary(data.oldReport,stage)})}
+  catch{fail('Не удалось прочитать сводку. Выберите целый report.json из браузерной версии карты. Файл можно оставить в папке загрузок.')}
+  return
+ }
  try{
   const go=new Go()
   const {instance}=await WebAssembly.instantiate(data.bytes,go.importObject)
@@ -746,12 +767,118 @@ self.onmessage=async ({data})=>{
    profile=reader.readAsText(data.profile,'utf-8')
    if(!profile.trim())return fail('Профиль пуст. Выберите профиль с правилами или уберите его.')
   }
-  const result=self.scanRepositories(JSON.stringify({files,labels,name:data.name,profile}),read,stage)
+  const result=self.scanRepositories(JSON.stringify({files,labels,name:data.name,profile,choices:data.choices}),read,stage)
   if(result.error)return fail(result.error)
   postMessage({summary:JSON.parse(result.summary),html:result.html,report:result.report},[result.html.buffer,result.report.buffer])
  }catch{
   fail('Не удалось обработать выборку. Проверьте доступ к папкам и профилю. Если данных много, выберите меньше репозиториев.')
  }
+}
+
+// Streaming projection of our JSON format. Only known integer counters
+// leave this worker. Paths, evidence and even large string values are skipped.
+function reportSummary(file,stage){
+ const reader=new FileReaderSync(), decoder=new TextDecoder('utf-8',{fatal:true})
+ const m=Object.create(null),issues=Object.create(null),inv=Object.create(null),diag=Object.create(null)
+ const sections={issues,inventory:inv,discovery:diag}
+ const fixed=new Set('files objects charts kustomizations helm_declarations services pairs'.split(' '))
+ const allowedIssues=new Set('MISSING_CHART MISSING_VALUES MISSING_RESOURCE MISSING_FILE MISSING_LIBRARY UNREADABLE_OR_LIMIT READ_FAILED REVISION_CONFLICT UNKNOWN_TEMPLATE TEMPLATE_PARSE LIMIT_REACHED DUPLICATE_KEY YAML_INVALID YAML_EXPECTED_OBJECT YAML_COMPLEX_KEY YAML_ALIAS_CYCLE YAML_LIMIT YAML_SCALAR YAML_MERGE UNSUPPORTED_PATCH INVALID_SCOPE'.split(' '))
+ const allowedDiag=new Set('selected readable yaml charts builds entries releases failed objects services workloads values missingCharts missingValues missingResources revisions parseErrors templates unreadable excluded candidates isolated patches invalidScope'.split(' '))
+ const stack=[]
+ let schema=false,done=false,entries=0,quoted=false,escape=false,unicode=0,token='',atom='',capture=false,hasMetrics=false
+ const bad=()=>{throw Error('Invalid report')}
+ function consume(kind,value){
+  const p=stack.at(-1)
+  if(!p){
+   if(done||kind!=='{')bad()
+   stack.push({name:'root',obj:true,state:'start'})
+   return
+  }
+  if(kind==='}'||kind===']'){
+   if(p.obj!==(kind==='}')||!['start','after'].includes(p.state))bad()
+   stack.pop()
+   if(!stack.length)done=true
+   return
+  }
+  if(kind===','){
+   if(p.state!=='after')bad()
+   p.state=p.obj?'key':'value'
+   return
+  }
+  if(kind===':'){
+   if(p.state!=='colon')bad()
+   p.state='value'
+   return
+  }
+  if(p.obj&&(p.state==='start'||p.state==='key')){
+   if(kind!=='text')bad()
+   p.key=value;p.state='colon'
+   return
+  }
+  if(p.state!=='value'&&p.state!=='start')bad()
+  p.state='after'
+  const key=p.key
+  if(kind==='{'||kind==='['){
+   if(stack.length>128)bad()
+   let name=''
+   if(p.name==='root'&&key==='Metrics'&&kind==='{'){
+    if(hasMetrics)bad()
+    hasMetrics=true;name='metrics'
+   }
+   if(p.name==='metrics'&&Object.hasOwn(sections,key)&&kind==='{')name=key
+   if(p.name==='metrics'&&key==='entry_points'&&kind==='[')name='entries'
+   stack.push({name,obj:kind==='{',state:'start'})
+   return
+  }
+  if(p.name==='root'&&key==='Schema')schema=kind==='text'&&value==='archmap/2'
+  if(p.name==='entries'&&kind==='text')entries++
+  if(kind!=='atom'||!Number.isSafeInteger(value)||value<0)return
+  if(p.name==='metrics'&&fixed.has(key))m[key]=value
+  if(p.name==='issues'&&allowedIssues.has(key))issues[key]=value
+  if(p.name==='inventory'&&(key==='failed'||key==='excluded'))inv[key]=value
+  if(p.name==='discovery'&&allowedDiag.has(key))diag[key]=value
+ }
+ const finishAtom=()=>{
+  if(!/^(null|false|true|-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?)$/.test(atom))bad()
+  consume('atom',Number(atom));atom=''
+ }
+ const step=512*1024
+ for(let at=0;at<file.size;at+=step){
+  const chunk=reader.readAsArrayBuffer(file.slice(at,at+step))
+  const text=decoder.decode(chunk,{stream:at+step<file.size})
+  for(let i=0;i<text.length;i++){
+   const c=text[i]
+   if(quoted){
+    if(unicode){if(!/[0-9a-fA-F]/.test(c))bad();unicode--;continue}
+    if(escape){escape=false;if(c==='u')unicode=4;else if(!'"\\/bfnrt'.includes(c))bad();continue}
+    if(c==='\\'){escape=true;capture=false;token='';continue}
+    if(c==='"'){quoted=false;consume('text',token);continue}
+    if(c<' ')bad()
+    if(capture){if(token.length===80){capture=false;token=''}else token+=c}
+    continue
+   }
+   if(atom){
+    if(!' \r\n\t,]}'.includes(c)){if(atom.length>96)bad();atom+=c;continue}
+    finishAtom()
+   }
+   if(c===' '||c==='\n'||c==='\r'||c==='\t')continue
+   if(c==='"'){
+    quoted=true;token=''
+    const p=stack.at(-1)
+    capture=!!p?.name && p.obj && (p.state==='start'||p.state==='key'||(p.name==='root'&&p.key==='Schema'))
+   }else if('{}[]:,'.includes(c))consume(c)
+   else atom=c
+  }
+  if(at%(step*8)===0)stage('Читаем счётчики · '+Math.min(100,Math.floor((at+step)/file.size*100))+'%')
+ }
+ if(!schema||!done||quoted||atom||stack.length||m.files===undefined||m.services===undefined)bad()
+ const sum=(...keys)=>keys.reduce((total,key)=>total+(issues[key]||0),0)
+ const diagnostics={entries,charts:m.charts,builds:m.kustomizations,releases:m.helm_declarations,objects:m.objects,failed:inv.failed,excluded:inv.excluded,
+  templates:sum('UNKNOWN_TEMPLATE','TEMPLATE_PARSE','LIMIT_REACHED'),missingCharts:issues.MISSING_CHART,missingValues:issues.MISSING_VALUES,
+  missingResources:sum('MISSING_RESOURCE','MISSING_FILE','MISSING_LIBRARY'),unreadable:sum('UNREADABLE_OR_LIMIT','READ_FAILED'),
+  patches:issues.UNSUPPORTED_PATCH,invalidScope:issues.INVALID_SCOPE,revisions:issues.REVISION_CONFLICT,
+  parseErrors:sum(...Array.from(allowedIssues).filter(k=>k.startsWith('YAML_')||k==='DUPLICATE_KEY')),...diag}
+ return {files:m.files,services:m.services,pairs:m.pairs||0,diagnostics,stands:[],old:true}
 }
 </script>
 <script>'use strict'
@@ -768,8 +895,9 @@ function status(title,message,error=false){
 }
 function controls(){
  const running=!!loader
- for(const el of document.querySelectorAll('input,button:not(#cancel)'))el.disabled=running||!available
+ for(const el of document.querySelectorAll('input,select,button:not(#cancel)'))el.disabled=running||!available
  $('scan').disabled=!moduleBytes||!folders.length||running||loading
+ $('oldReport').disabled=running||loading||typeof Worker!=='function'
  $('cancel').hidden=!running
  $('reset').hidden=running
  $('progress').hidden=!running
@@ -781,6 +909,8 @@ function clearResult(){
   a.removeAttribute('href')
  }
  $('result').hidden=true
+ $('support').hidden=$('supportSummary').hidden=true
+ $('supportSummary').value=$('copyState').textContent=''
  $('help').hidden=false
  document.querySelector('.viz').removeAttribute('hidden')
 }
@@ -812,7 +942,7 @@ $('engine').onchange=async e=>{
  loading=true
  clearEngine('Проверяем SHA-256…')
  try{
-  if(file.size!==8577239)throw Error('size')
+  if(file.size!==8694360)throw Error('size')
   const bytes=await file.arrayBuffer()
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('')
   if(attempt!==key)return
@@ -832,6 +962,7 @@ $('engine').onchange=async e=>{
  }
 }
 function listFolders(){
+ $('revisionChoices').replaceChildren()
  $('foldersList').replaceChildren()
  for(const folder of folders){
   const row=document.createElement('div'),info=document.createElement('div'),size=document.createElement('small')
@@ -842,7 +973,7 @@ function listFolders(){
   const fp=document.createElement('input')
   fp.className='fp';fp.maxLength=100;fp.value=folder.fp;fp.placeholder='ФП · автоматически'
   fp.setAttribute('aria-label','Имя ФП для '+folder.label)
-  fp.oninput=()=>{folder.fp=fp.value;ready()}
+  fp.oninput=()=>{folder.fp=fp.value;$('revisionChoices').replaceChildren();ready()}
   const remove=document.createElement('button')
   remove.textContent='Убрать';remove.className='quiet'
   remove.setAttribute('aria-label','Убрать '+folder.label)
@@ -869,6 +1000,7 @@ $('folders').onchange=e=>{
 }
 $('name').oninput=ready
 function setProfile(file){
+ $('revisionChoices').replaceChildren()
  profile=file
  $('profile').value=''
  $('profileName').textContent=file?.name||''
@@ -891,49 +1023,164 @@ $('reset').onclick=()=>{
  folders=[];listFolders();setProfile(null)
  clearEngine('Лежит рядом с файлом START.html')
 }
-function result({summary:s,html,report}){
+// Never copy the raw report, directory names, issue text or arbitrary keys.
+const diagnosticFields=['selected','readable','yaml','charts','builds','entries','releases','failed','objects','services','workloads','values','missingCharts','missingValues','missingResources','revisions','parseErrors','templates','unreadable','excluded','candidates','isolated','patches','invalidScope']
+const count=value=>Number.isSafeInteger(value)&&value>0?value:0
+function diagnose(s){
+ const d={}
+ for(const key of diagnosticFields)d[key]=count(s.diagnostics?.[key])
+ const roots=s.old?[]:folders
+ d.selected ||= roots.reduce((sum,folder)=>sum+folder.files.length,0)
+ d.folders=roots.length
+ d.files=count(s.files)
+ d.onMap=count(s.services)
+ d.preview=Number(s.diagnostics?.preview===true)
+ d.archives=d.launchers=0
+ for(const folder of roots){
+  let start=false,engine=false
+  for(const file of folder.files){
+   if(/^START\.html$/i.test(file.name))start=true
+   if(/^engine\.wasm$/i.test(file.name))engine=true
+   if(/\.(?:zip|7z|rar|tar|tar\.gz)$/i.test(file.name))d.archives++
+  }
+  if(start&&engine)d.launchers++
+ }
+ // Only fixed labels and integer counts are allowed in this summary.
+ const fields=['folders','selected','files','onMap',...diagnosticFields.slice(1),'archives','launchers','preview']
+ $('supportSummary').value=fields.filter(k=>d[k]||['files','onMap'].includes(k)||!s.old&&['folders','selected'].includes(k)).map(k=>k+'='+count(d[k])).join(' ')
+ $('copyState').textContent='В сводке только числа с подписями, без имён, путей и содержимого файлов.'
+ $('support').hidden=false
+ return d
+}
+$('copySummary').onclick=async()=>{
+ const box=$('supportSummary'),text=box.value
+ if(!text)return
+ try{
+  await navigator.clipboard.writeText(text)
+  if(box.value!==text)return
+  box.hidden=true
+  $('copyState').textContent='Сводка скопирована. В ней только счётчики.'
+ }catch{
+  if(box.value!==text)return
+  box.hidden=false;box.focus();box.select()
+  $('copyState').textContent='Скопируйте выделенные счётчики вручную сочетанием Ctrl+C.'
+ }
+}
+function nextStep(d){
+ const choose='Нажмите «Добавить папку» и выберите корень репозитория ФП с настройками стендов, чартами Helm или манифестами Kubernetes.'
+ if(d.unreadable&&!d.readable)return ['Не удалось прочитать файлы конфигурации.','Проверьте доступ к локальным файлам и выберите папку заново. Ограничение на один файл составляет 12 МиБ.']
+ if(!d.yaml&&!d.objects&&!d.releases){
+  if(d.launchers)return ['В выборке есть сама программа. Конфигураций развёртывания в ней нет.',choose]
+  if(d.archives)return ['В папке есть архивы. Файлы внутри них не проверялись.','Распакуйте архив с репозиторием ФП и добавьте полученную папку целиком.']
+  if(!d.files)return ['В выбранных папках нет доступных файлов конфигурации.',choose]
+ }
+ if(d.revisions)return ['Для одной ФП и стенда найдено несколько версий.','Выберите одну версию со всеми её зависимостями или укажите нужные сборки в поле builds профиля YAML.']
+ if(d.patches)return ['Не удалось применить изменения из Kustomize.','Для проверки выберите готовые манифесты Kubernetes нужного стенда, если они доступны.']
+ if(d.invalidScope)return ['Не удалось прочитать имена релизов, чартов или пространств имён.','Проверьте, заполнены ли имена в настройках стенда. Если там остались переменные, выберите каталог с готовыми манифестами.']
+ const missing=[d.missingCharts&&'чарты Helm',d.missingValues&&'файлы параметров',d.missingResources&&'ресурсы сборки'].filter(Boolean)
+ if(missing.length)return ['По ссылкам из настроек не найдены '+missing.join(', ')+'.','Проверьте относительные пути. Выберите общую папку, в которую входят и настройки стенда, и все файлы, на которые они ссылаются.']
+ if(d.templates||d.failed&&!d.parseErrors)return ['Не удалось получить манифесты из части релизов Helm.','Проверьте наличие библиотек и файлов параметров. Можно выбрать папку с уже готовыми манифестами Kubernetes.']
+ if(d.parseErrors)return ['Часть конфигураций не удалось разобрать.','Проверьте синтаксис YAML и JSON. Если есть шаблоны, добавьте корневую папку чарта и настройки его сборки.']
+ if(d.unreadable)return ['Часть файлов конфигурации недоступна или больше 12 МиБ.','Проверьте доступ к файлам из раздела Issues отчёта и выберите папку заново.']
+ if(d.builds&&!d.entries)return ['Файлы Kustomize найдены, но ни одна сборка не выбрана.','Добавьте каталог с основной сборкой нужного стенда. Если задан профиль YAML, проверьте поле builds.']
+ if(d.excluded&&!d.objects)return ['Часть релизов не входит в выбранные сборки.','Проверьте ссылки на релизы в kustomization.yaml нужного стенда и выбор сборок в профиле YAML.']
+ if(d.services&&!d.workloads)return ['Есть сетевые объекты Service, но не найдены приложения, которые принимают запросы.','Добавьте папки с описаниями самих приложений, например Deployment или StatefulSet.']
+ if(d.objects&&!d.workloads)return ['Манифесты Kubernetes прочитаны, но описаний приложений в них не найдено.','Добавьте папки с Deployment или StatefulSet для нужного стенда.']
+ if(d.charts&&!d.releases)return ['Найдены чарты Helm без объявлений релизов для стенда.','Выберите общую папку с чартами и настройками релизов либо каталог с готовыми манифестами Kubernetes.']
+ if(d.candidates)return ['Из объявлений удалось прочитать имена приложений.','Для проверки маршрутов добавьте настройки стенда вместе с чартами или готовые манифесты Kubernetes.']
+ if(d.values&&!d.objects)return ['Обнаружены файлы параметров Helm. По ним не удалось восстановить приложения.','Выберите общую папку с values, шаблонами и настройками релизов или каталог с готовыми манифестами Kubernetes.']
+ return ['В прочитанных файлах не удалось определить сервисы.',choose]
+}
+function result({summary:s,html=[],report,old=false}){
  const hasMap=html.length>0
+ const preview=hasMap&&s.diagnostics?.preview===true
+ const d=(!hasMap||preview||s.diagnostics?.revisions)?diagnose(s):null
+ if(!old)listRevisions(s.groups||{})
  $('help').hidden=true;document.querySelector('.viz').setAttribute('hidden','')
  $('counts').replaceChildren()
- const lines=[['Файлов конфигурации',s.files],['Подсистем',s.subsystems.length],['Сервисов',s.services],['Связей',s.pairs],['Незавершённых путей',s.pending]]
+ const lines=d?[['Всего файлов',d.selected],['Файлов конфигурации',d.files],['Прочитано YAML и JSON',d.yaml],['Чартов Helm',d.charts],['Файлов Kustomize',d.builds],['Корней сборки',d.entries],['Релизов Helm',d.releases],['Объектов Kubernetes',d.objects],[preview?'Объявлений на карте':'Сервисов',d.onMap],['Ошибок чтения',d.unreadable],['Ошибок шаблонов',d.templates],['Не найдено чартов',d.missingCharts],['Не найдено файлов параметров',d.missingValues],['Конфликтов версий',d.revisions],['Ошибок разбора',d.parseErrors]].filter(([,v],i)=>v||i===1||i===8):[['Файлов конфигурации',s.files],['Подсистем',s.subsystems.length],['Сервисов',s.services],['Связей',s.pairs],['Незавершённых путей',s.pending]]
  for(const [label,count] of lines){
   const row=document.createElement('div'),value=document.createElement('b')
   row.className='row spread';row.textContent=label;value.textContent=n(count);row.append(value);$('counts').append(row)
  }
  $('standNames').textContent=s.stands.length?'Стенды · '+s.stands.join(', '):''
- $('feedback').hidden=!(s.issues||s.pending||s.gaps||!s.pairs)
- $('feedback').textContent=!hasMap?'Выберите полные папки с чартами и конфигурациями. Проверьте Inventory и Issues в отчёте.':
-  s.issues?'Есть проблемы чтения или разбора ('+n(s.issues)+'). Карта может быть неполной. Подробности в разделе Issues отчёта.':
-  !s.pairs?'Подтверждённых связей нет. Проверьте имена ФП, состав репозиториев и стенды.':
-  s.pending?'Для части запросов получатель не определён. Проверьте незавершённые пути на карте.':
-  'Есть настройки, которые требуют проверки. Они перечислены в разделе Gaps отчёта.'
- status(hasMap?'Карта готова':'Сервисы не найдены',hasMap?'Проверьте знакомый маршрут. Сохраните HTML, чтобы открыть карту позже без модуля.':'Анализ завершён. Доступен отчёт с диагностикой.',!hasMap)
+ if(d){
+  const [reason,action]=!old&&d.revisions?['У нескольких копий ФП совпадает стенд. Эти версии не объединены.','В разделе «Укажите репозитории» выберите версию и нажмите «Построить карту» ещё раз.']:nextStep(d)
+  if(old)status('Диагностика отчёта',d.onMap?'В отчёте уже есть распознанные сервисы.':reason)
+  else if(preview)status('Предварительная карта','На карте показаны возможные сервисы по объявлениям. Подтверждённых маршрутов пока нет.')
+  else if(hasMap)status('Карта неполная',reason)
+  else status('Сервисы не найдены',reason,true)
+  $('feedback').hidden=false
+  $('feedback').textContent=old?'Для повторной проверки загрузите engine.wasm из новой сборки и выберите репозитории целиком.':preview?reason+' '+action:action
+ }else{
+  $('feedback').hidden=!(s.issues||s.pending||s.gaps||!s.pairs)
+  $('feedback').textContent=s.issues?'Есть проблемы чтения или разбора ('+n(s.issues)+'). Карта может быть неполной. Подробности в разделе Issues отчёта.':
+   !s.pairs?'Подтверждённых связей нет. Проверьте имена ФП, состав репозиториев и стенды.':
+   s.pending?'Для части запросов получатель не определён. Проверьте незавершённые пути на карте.':
+   'Есть настройки, которые требуют проверки. Они перечислены в разделе Gaps отчёта.'
+  status('Карта готова','Проверьте знакомый маршрут. Сохраните HTML, чтобы открыть карту позже без модуля.')
+ }
  $('viewMap').hidden=$('saveMap').hidden=!hasMap
  if(hasMap){
   const blob=new Blob([html],{type:'text/html;charset=utf-8'})
   $('viewMap').href=URL.createObjectURL(blob)
   $('saveMap').href=URL.createObjectURL(blob)
  }
- $('saveReport').href=URL.createObjectURL(new Blob([report],{type:'application/json;charset=utf-8'}))
+ $('saveReport').hidden=old
+ if(!old)$('saveReport').href=URL.createObjectURL(new Blob([report],{type:'application/json;charset=utf-8'}))
  $('result').hidden=false
 }
-function fail(text){clearWorker();status('Не удалось построить карту',text,true)}
+function currentChoices(){
+ return Object.fromEntries([...document.querySelectorAll('#revisionChoices select')].filter(el=>el.value).map(el=>[el.dataset.group,el.value]))
+}
+function listRevisions(groups){
+ const chosen=currentChoices(),box=$('revisionChoices')
+ box.replaceChildren()
+ const ids=Object.keys(groups).sort((a,b)=>groups[a].FP.localeCompare(groups[b].FP,'ru'))
+ if(!ids.length)return
+ const intro=document.createElement('p')
+ intro.textContent='Выберите одну копию для каждого совпадения и постройте карту ещё раз. Остальные версии останутся вне карты.'
+ box.append(intro)
+ for(const id of ids){
+  const g=groups[id],row=document.createElement('label'),sel=document.createElement('select')
+  row.className='field'
+  row.textContent=g.FP+' · '+g.Stands.join(', ')
+  sel.dataset.group=id
+  sel.add(new Option('Пропустить совпадающие версии',''))
+  for(const p of g.Paths){
+   const [root,...parts]=p.split('/')
+   const label=folders[Number(root.slice(1))-1]?.label||root
+   sel.add(new Option(root+' · '+[label,...parts].join('/'),p))
+  }
+  if(g.Paths.includes(chosen[id]))sel.value=chosen[id]
+  sel.onchange=ready
+  row.append(sel);box.append(row)
+ }
+}
+function fail(text,old=false){clearWorker();status(old?'Не удалось проверить отчёт':'Не удалось построить карту',text,true)}
 $('cancel').onclick=()=>{clearWorker();status('Анализ остановлен','Папки остаются в списке. Можно изменить выбор и запустить анализ повторно.')}
-$('scan').onclick=()=>{
- if(!moduleBytes||!folders.length||loader)return
+$('scan').onclick=()=>startJob()
+$('oldReport').onchange=e=>{
+ const file=e.target.files[0]
+ e.target.value=''
+ if(file)startJob(file)
+}
+function startJob(oldReport=null){
+ if(loader||loading||!oldReport&&(!moduleBytes||!folders.length))return
  clearResult()
- status('Строим карту','Запускаем проверенный модуль в браузере…')
+ const title=oldReport?'Проверяем отчёт':'Строим карту'
+ status(title,oldReport?'Читаем файл частями на этом компьютере…':'Запускаем проверенный модуль в браузере…')
  $('help').hidden=true
  if(innerWidth<=810)$('outcome').scrollIntoView({block:'nearest'})
  try{
-  workerURL=URL.createObjectURL(new Blob([$('runtime').textContent,'\n',$('worker').textContent],{type:'text/javascript'}))
+  workerURL=URL.createObjectURL(new Blob([oldReport?'':$('runtime').textContent,'\n',$('worker').textContent],{type:'text/javascript'}))
   const job=new Worker(workerURL)
   loader=job
   controls()
   job.onmessage=({data})=>{
    if(loader!==job)return
-   if(data.stage){status('Строим карту',data.stage);return}
-   if(data.error){fail(data.error);return}
+   if(data.stage){status(title,data.stage);return}
+   if(data.error){fail(data.error,!!oldReport);return}
    clearWorker()
    result(data)
    if(innerWidth<=810)$('outcome').scrollIntoView({block:'nearest'})
@@ -943,7 +1190,7 @@ $('scan').onclick=()=>{
    if(loader===job)fail('Браузер остановил анализ. Проверьте доступную память и разрешение на выполнение Web Workers и WebAssembly у ИБ.')
   }
   job.onmessageerror=()=>{if(loader===job)fail('Браузер не смог передать результат. Попробуйте выбрать меньший объём данных.')}
-  job.postMessage({bytes:moduleBytes,folders,profile,name:$('name').value.trim()})
+  job.postMessage(oldReport?{oldReport}:{bytes:moduleBytes,folders,profile,choices:currentChoices(),name:$('name').value.trim()})
  }catch{fail('Проверьте, разрешён ли запуск локального приложения и Web Workers. При ограничениях обратитесь к ИБ.')}
 }
 window.addEventListener('pagehide',e=>{if(!e.persisted){clearWorker();clearResult()}})
