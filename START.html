@@ -77,6 +77,12 @@ footer details{font-size:13px;width:min(620px,100%)}
 footer p{margin:8px 0;overflow-wrap:anywhere}
 #checksum{font-size:12px}
 .links{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:17px}
+#viewMap{width:100%;margin:0 0 10px}
+#comparison{font-size:14px;margin:10px 0}
+#fieldReview label{display:flex;align-items:flex-start;gap:10px;padding:9px 0;color:var(--ink);border-bottom:1px solid var(--edge);font-size:14px;cursor:pointer}
+#fieldReview input{width:16px;height:16px;min-height:0;flex:none;accent-color:var(--green)}
+#fieldReview small{display:block;font-weight:400}
+#reviewList{max-height:275px;overflow:auto;overflow-wrap:anywhere}
 #counts,#detailCounts,#standNames,#routeCounts,#stopCounts,#functionCounts{display:grid;gap:5px;font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
 #counts{border:solid var(--edge);border-width:1px 0;margin:15px 0;padding:11px 0}
 #result .row b{font-weight:600;color:var(--ink);flex:none}
@@ -126,9 +132,13 @@ progress{width:100%;accent-color:var(--green);margin-top:12px;height:7px}
  <div class="step">
   <h2 class="row"><span class="num">2</span> Укажите репозитории</h2>
   <label class="field">Название АС<input id="name" maxlength="100" autocomplete="off" placeholder="Например, Платежи"></label>
-  <p class="hint">Добавьте распакованные репозитории ФП по одному или выберите общую папку. В неё должны входить настройки стендов и файлы развёртывания, например Chart.yaml или kustomization.yaml.</p>
+  <p class="hint">Начните с одной ФП. Выберите весь распакованный репозиторий с настройками стендов и файлами развёртывания. Можно выбрать и общую папку нескольких ФП.</p>
   <div id="foldersList"></div>
   <div id="revisionChoices"></div>
+  <details id="fieldReview" hidden><summary id="reviewTitle"></summary>
+   <small>Проверьте поле в указанном файле. Отметьте только адреса, по которым приложение вызывает другой сервис. Затем снова нажмите «Построить карту». Получатель проверяется по тем же правилам.</small>
+   <div id="reviewList"></div>
+  </details>
   <div><label class="file"><svg viewBox="0 0 24 24"><path d="M2 7V5q0-1 2-1h6l2 3h8q2 0 2 2v10q0 1-2 1H4q-2 0-2-2ZM12 10v7M8.5 13.5h7"/></svg>Добавить папку<input type="file" id="folders" webkitdirectory multiple></label></div>
   <details id="extra"><summary>Профиль YAML для нестандартной структуры</summary>
    <p>При первом запуске можно оставить пустым. Выбирайте только проверенный профиль с правилами разбора.</p>
@@ -150,16 +160,18 @@ progress{width:100%;accent-color:var(--green);margin-top:12px;height:7px}
  <p id="status" role="status" aria-live="polite">Выберите engine.wasm из распакованного комплекта и папку с конфигурациями.</p>
  <progress hidden aria-label="Анализ" id="progress"></progress>
  <div id="help" class="tip">
-  <p><b>Общая папка</b><br>Оставьте названия ФП пустыми. Программа определит их по структуре репозиториев.</p>
-  <p><b>Отдельные репозитории</b><br>Впишите название ФП рядом с каждой добавленной папкой.</p>
+  <p><b>Одна ФП</b><br>Имя определится по папкам. Если в репозитории одна ФП, можно указать своё имя. Для общей папки оставьте поле пустым.</p>
+  <p><b>Следующая ФП</b><br>Для отдельной проверки уберите первую папку. Для проверки связей между ФП оставьте обе. Затем снова нажмите «Построить карту».</p>
   <p><b>Что увидит браузер</b><br>Он запросит доступ к файлам выбранной папки. Данные обрабатываются на этом компьютере без отправки в сеть.</p>
  </div>
  <div id="result" hidden>
+  <p id="comparison" class="ok" hidden></p>
   <div id="counts"></div>
+  <a id="viewMap" target="_blank" rel="noopener" class="primary">Открыть карту</a>
   <details id="routePanel" hidden><summary id="routeTitle"></summary><div id="routeCounts"></div><div id="stopCounts"></div></details>
   <details id="standPanel" hidden><summary id="standTitle"></summary><div id="standNames"></div></details>
   <p id="feedback" hidden></p>
-  <div class="links"><a id="viewMap" target="_blank" rel="noopener" class="primary">Открыть карту</a><a id="saveMap" download="map.html">Сохранить карту HTML</a><a id="saveReport" download="report.json">Скачать отчёт JSON</a></div>
+  <div class="links"><a id="saveMap" download="map.html">Сохранить карту HTML</a><a id="saveReport" download="report.json">Скачать отчёт JSON</a></div>
   <details id="detailPanel" hidden><summary>Что удалось разобрать</summary><div id="functionCounts"></div><div id="detailCounts"></div></details>
   <div id="support" hidden>
    <button id="copySummary" aria-describedby="copyState"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-1-1-1H5q-2 0-2 2v10q0 1 2 1"/></svg>Скопировать сводку</button>
@@ -170,7 +182,7 @@ progress{width:100%;accent-color:var(--green);margin-top:12px;height:7px}
  </div>
 </aside>
 </div>
-<footer><details><summary>О модуле и обработке данных</summary><p>Используется исполняемый модуль WebAssembly, собранный из исходников Go. Запускайте его только с разрешения вашей организации. Перед анализом проверяется совпадение файла с контрольной суммой комплекта.</p><p>SHA-256 <code id="checksum">1bf0a7d9f9456386c2a220b1d45aa8c83ffb4cf59a5d0f91f5a8afd3d304a30e</code></p><p>Выходные файлы могут содержать внутренние имена, адреса и ссылки на источники. Храните их в рабочем контуре.</p></details><span>Локальный анализ · GitOps</span></footer>
+<footer><details><summary>О модуле и обработке данных</summary><p>Используется исполняемый модуль WebAssembly, собранный из исходников Go. Запускайте его только с разрешения вашей организации. Перед анализом проверяется совпадение файла с контрольной суммой комплекта.</p><p>SHA-256 <code id="checksum">c1dd095c3a1575b9aba63c9296ded126e8cc0a853033079a9d943abaea3d0776</code></p><p>Выходные файлы могут содержать внутренние имена, адреса и ссылки на источники. Храните их в рабочем контуре.</p></details><span>Локальный анализ · GitOps</span></footer>
 </main>
 <script type="text/plain" id="runtime">// Copyright 2018 The Go Authors. All rights reserved.
 // Use of this source code is governed by a BSD-style
@@ -771,6 +783,7 @@ self.onmessage=async ({data})=>{
   const reader=new FileReaderSync()
   const files=[],source=[]
   const labels=data.folders.map(group=>group.fp)
+  const names=data.folders.map(group=>group.label)
   for(const [i,group] of data.folders.entries()){
    for(const file of group.files){
     const relative=file.webkitRelativePath
@@ -790,7 +803,7 @@ self.onmessage=async ({data})=>{
    profile=reader.readAsText(data.profile,'utf-8')
    if(!profile.trim())return fail('Профиль пуст. Выберите профиль с правилами или уберите его.')
   }
-  const result=self.scanRepositories(JSON.stringify({files,labels,name:data.name,profile,choices:data.choices}),read,stage)
+  const result=self.scanRepositories(JSON.stringify({files,labels,names,reviewed:data.reviewed,name:data.name,profile,choices:data.choices}),read,stage)
   if(result.error)return fail(result.error)
   postMessage({summary:JSON.parse(result.summary),html:result.html,report:result.report},[result.html.buffer,result.report.buffer])
  }catch{
@@ -844,7 +857,7 @@ function reportSummary(file,stage){
  const template_errors=Object.create(null),values_errors=Object.create(null),categories=Object.create(null)
  const stops=Object.create(null),functionGroups=Object.create(null)
  const sections={issues,inventory:inv,discovery:diag,template_errors,values_errors,categories,stops,function_groups:functionGroups}
- const fixed=new Set('files objects charts kustomizations helm_declarations services pairs instances outgoing gaps recovered_documents'.split(' '))
+ const fixed=new Set('files objects charts kustomizations helm_declarations services pairs instances outgoing gaps recovered_documents entrance_services entrance_addresses'.split(' '))
  const nodeFields=new Set(['Stand','Name','FP','ID']),nodes=nodeOverview()
  const templateFields=new Set('syntax function helper missingKey missingLayer required type context limit other'.split(' '))
  const functionFields=new Set('lookup random time security environment files other'.split(' '))
@@ -965,7 +978,7 @@ function reportSummary(file,stage){
   missingResources:sum('MISSING_RESOURCE','MISSING_FILE','MISSING_LIBRARY'),unreadable:sum('UNREADABLE_OR_LIMIT','READ_FAILED'),
   patches:issues.UNSUPPORTED_PATCH,invalidScope:issues.INVALID_SCOPE,revisions:issues.REVISION_CONFLICT,
   parseErrors:sum(...Array.from(allowedIssues).filter(k=>k.startsWith('YAML_')||k==='DUPLICATE_KEY')),...diag}
- const overview={...nodes.get(m),template_errors,values_errors,categories,stops,functionGroups,recoveredDocuments:m.recovered_documents}
+ const overview={...nodes.get(m),template_errors,values_errors,categories,stops,functionGroups,recoveredDocuments:m.recovered_documents,entranceServices:m.entrance_services,entranceAddresses:m.entrance_addresses}
  const pending=['AMBIGUOUS','PARTIAL','UNRESOLVED'].reduce((n,k)=>n+(categories[k]||0),0)
  return {version,files:m.files,services:m.services,pairs:m.pairs,records:m.outgoing,gaps:m.gaps,pending,diagnostics,overview,stands:[],old:true}
 }
@@ -976,6 +989,7 @@ const available=typeof WebAssembly==='object'&&typeof Worker==='function'&&!!glo
 const formatter=new Intl.NumberFormat('ru-RU')
 const n=x=>formatter.format(x)
 let folders=[],profile=null,moduleBytes=null,loader=null,workerURL='',attempt=0,loading=false
+let picking=false,previous=null
 const filesLimit=200000
 function status(title,message,error=false){
  $('title').textContent=title
@@ -985,7 +999,7 @@ function status(title,message,error=false){
 function controls(){
  const running=!!loader
  for(const el of document.querySelectorAll('input,select,button:not(#cancel)'))el.disabled=running||!available
- $('scan').disabled=!moduleBytes||!folders.length||running||loading
+ $('scan').disabled=!moduleBytes||!folders.length||running||loading||picking
  $('oldReport').disabled=running||loading||typeof Worker!=='function'
  $('cancel').hidden=!running
  $('reset').hidden=running
@@ -998,6 +1012,8 @@ function clearResult(){
   a.removeAttribute('href')
  }
  $('result').hidden=true
+ $('comparison').hidden=true
+ $('comparison').textContent=''
  for(const id of ['standNames','detailCounts','counts','routeCounts','stopCounts','functionCounts'])$(id).replaceChildren()
  $('standPanel').hidden=$('detailPanel').hidden=$('routePanel').hidden=true
  $('support').hidden=$('supportSummary').hidden=true
@@ -1006,12 +1022,14 @@ function clearResult(){
  document.querySelector('.viz').removeAttribute('hidden')
 }
 function ready(){
+ if(loader)clearWorker()
  clearResult()
  controls()
  if(!available)return status('Функции браузера недоступны','Нужен разрешённый браузер с поддержкой WebAssembly, Web Workers, выбора папок и проверки SHA-256. Обратитесь к ИБ.',true)
  if(!moduleBytes)return status('Как начать','Выберите engine.wasm из распакованного комплекта и папку с конфигурациями.')
  if(!folders.length)return status('Модуль готов','Добавьте папку с репозиториями. Название системы можно задать и после построения карты.')
- status('Всё готово к анализу','Нажмите «Построить карту». Исходные файлы останутся без изменений.')
+ const total=folders.reduce((sum,f)=>sum+f.files.length,0)
+ status('Всё готово к анализу','Выбрано папок — '+n(folders.length)+', файлов — '+n(total)+'. '+(folders.length>1?'Нажмите «Построить карту», чтобы проверить связи между ФП.':'Нажмите «Построить карту».'))
 }
 function clearWorker(){
  if(loader)loader.terminate()
@@ -1033,13 +1051,13 @@ $('engine').onchange=async e=>{
  loading=true
  clearEngine('Проверяем SHA-256…')
  try{
-  if(file.size!==9306775)throw Error('size')
+  if(file.size!==9421405)throw Error('size')
   const bytes=await file.arrayBuffer()
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('')
   if(attempt!==key)return
   if(hash!==$('checksum').textContent.trim())throw Error('hash')
   moduleBytes=bytes
-  $('engineState').textContent='Версия 2.0.3 · Контрольная сумма совпала'
+  $('engineState').textContent='Версия 2.0.4 · Контрольная сумма совпала'
   $('engineState').className='ok'
  }catch{
   if(attempt!==key)return
@@ -1053,6 +1071,7 @@ $('engine').onchange=async e=>{
  }
 }
 function listFolders(){
+ if(!folders.length)reviewFields()
  $('revisionChoices').replaceChildren()
  $('foldersList').replaceChildren()
  for(const folder of folders){
@@ -1064,17 +1083,21 @@ function listFolders(){
   const fp=document.createElement('input')
   fp.className='fp';fp.maxLength=100;fp.value=folder.fp;fp.placeholder='ФП · автоматически'
   fp.setAttribute('aria-label','Имя ФП для '+folder.label)
-  fp.oninput=()=>{folder.fp=fp.value;$('revisionChoices').replaceChildren();ready()}
+  fp.oninput=()=>{previous=null;reviewFields();folder.fp=fp.value;$('revisionChoices').replaceChildren();ready()}
   const remove=document.createElement('button')
   remove.textContent='Убрать';remove.className='quiet'
   remove.setAttribute('aria-label','Убрать '+folder.label)
-  remove.onclick=()=>{folders=folders.filter(f=>f!==folder);listFolders()}
+  remove.onclick=()=>{previous=null;reviewFields();folders=folders.filter(f=>f!==folder);listFolders()}
   row.append(info,fp,remove)
   $('foldersList').append(row)
  }
  ready()
 }
+$('folders').onclick=()=>{picking=true;controls()}
+$('folders').oncancel=()=>{picking=false;controls()}
 $('folders').onchange=e=>{
+ picking=false
+ controls()
  const input=e.target
  if(input.files.length+folders.reduce((a,f)=>a+f.files.length,0)>filesLimit){
   input.value='';return status('Слишком много файлов','Выберите папки меньшего размера. За один раз можно выбрать до 200 000 файлов.',true)
@@ -1091,6 +1114,8 @@ $('folders').onchange=e=>{
 }
 $('name').oninput=ready
 function setProfile(file){
+ previous=null
+ reviewFields()
  $('revisionChoices').replaceChildren()
  profile=file
  $('profile').value=''
@@ -1109,7 +1134,7 @@ $('profile').onchange=e=>{
 }
 $('removeProfile').onclick=()=>setProfile(null)
 $('reset').onclick=()=>{
- attempt++;loading=false
+ attempt++;loading=false;picking=false;previous=null
  $('name').value='';$('extra').open=false
  folders=[];listFolders();setProfile(null)
  clearEngine('Лежит рядом с файлом START.html')
@@ -1172,6 +1197,10 @@ function diagnose(s){
  d.records=count(s.records)
  d.pairs=count(s.pairs)
  d.pending=count(s.pending)
+ d.entryServices=count(o.entranceServices)
+ d.entryAddresses=count(o.entranceAddresses)
+ d.reviewFields=count(s.reviewCount)
+ d.reviewed=(s.review||[]).filter(item=>item.checked).length
  d.recovered=count(o.recoveredDocuments)
  for(const [key,field] of Object.entries(routeFields))d[field]=count(o.categories?.[key])
  for(const k of Object.keys(stopLabels))d[stopField(k)]=count(o.stops?.[k])
@@ -1195,7 +1224,7 @@ function diagnose(s){
  // Only fixed labels and integer counts are allowed in this summary.
  const fields=['saved','folders','selected','files','onMap',...diagnosticFields.slice(1),'archives','launchers','preview','recovered']
  if(d.onMap&&!d.preview)fields.push('uniqueNames','instances','subsystems','stands','largestStand','smallestStand','production','circles','productionCircles','startCircles','records','pairs','pending',
-  ...Object.values(routeFields),...Object.keys(stopLabels).map(stopField),'stopOther','affectedFiles','topRepeats')
+  ...Object.values(routeFields),...Object.keys(stopLabels).map(stopField),'stopOther','affectedFiles','topRepeats','entryServices','entryAddresses','reviewFields','reviewed')
  if(!d.preview)fields.push('valuesFile','valuesSubstitution',...Object.keys(templateLabels).map(tplField),...Object.keys(functionLabels).map(fnField))
  $('supportSummary').value=fields.filter(k=>d[k]||['files','onMap'].includes(k)||!s.old&&['folders','selected'].includes(k)||k==='pairs'&&s.pairs!=null||k==='resolved'&&d.records&&o.categories?.RESOLVED===0).map(k=>k+'='+count(d[k])).join(' ')
  $('copyState').textContent='В сводке только числа с подписями, без имён, путей и содержимого файлов.'
@@ -1271,7 +1300,7 @@ function showRoutes(s,d){
  routes.replaceChildren()
  stops.replaceChildren()
  panel.hidden=!d.records||!!d.preview
- panel.open=!panel.hidden&&d.pending>0&&(s.old||d.pending*2>d.records)
+ panel.open=!panel.hidden&&d.pending>0&&(s.old||d.records>3&&d.pending*2>d.records)
  if(panel.hidden)return
  const complete=d.resolved+d.routedSet
  const hasTotals=complete+d.pending===d.records
@@ -1313,7 +1342,7 @@ function showStands(s,d){
  const panel=$('standPanel'),list=$('standNames')
  const top=(s.overview?.distribution||[]).slice(0,5)
  list.replaceChildren()
- panel.hidden=!top.length||!!d.preview
+ panel.hidden=!top.length||!!d.preview||(!s.old&&d.stands===1)
  if(panel.hidden)return
  panel.open=!!s.old&&!$('routePanel').open
  $('standTitle').textContent=d.stands>top.length?'Пять крупнейших стендов из '+n(d.stands):'Сервисы по стендам · '+n(d.stands)
@@ -1345,8 +1374,9 @@ function showCounts(s,d){
  panel.hidden=!confirmed&&!$('functionCounts').childElementCount
  detail.replaceChildren()
  if(confirmed){
-  showRows(box,[['Сервисов во всём отчёте',d.onMap],['Кругов на общей карте',d.circles&&d.circles!==d.onMap?d.circles:null],['Уникальных имён с учётом ФП',d.uniqueNames||null],
-   ['Экземпляров',d.instances||null],['Подсистем',d.subsystems||null],['Подтверждённых связей',s.pairs]])
+  showRows(box,[['Сервисов во всём отчёте',d.onMap],['Кругов на общей карте',d.circles&&d.circles!==d.onMap?d.circles:null],['Уникальных имён с учётом ФП',d.uniqueNames&&d.uniqueNames!==d.onMap?d.uniqueNames:null],
+   ['Экземпляров',d.instances&&d.instances!==d.onMap?d.instances:null],['Подсистем',d.subsystems>1?d.subsystems:null],['Сервисов с адресом входа',d.entryServices||null],['Подтверждённых связей',s.pairs]])
+  if(s.overview?.entranceLimited)explain(box,'Список адресов входа ограничен из-за объёма правил. Проверка запросов выполнена отдельно.')
   showRows(detail,extras)
   explain(detail,'Сервисы учитываются по ID. Одно имя может встречаться в нескольких экземплярах. В разных ФП одинаковые имена считаются отдельно. Связи учитываются по парам сервисов.')
   if(d.affectedFiles){
@@ -1367,6 +1397,7 @@ function showCounts(s,d){
 }
 function mapScope(s,d){
  if(s.old)return 'Это данные сохранённого отчёта'+(s.version?' из версии '+s.version:'')+'. '+(moduleBytes&&folders.length?'Для пересчёта нажмите «Построить карту».':'Для пересчёта выберите engine.wasm и папку с репозиториями, затем нажмите «Построить карту».')
+ if(d.subsystems===1&&s.subsystems?.length&&d.stands===1)return 'ФП '+s.subsystems[0]+' · стенд '+s.overview.distribution[0].stand
  if(!s.old&&s.overview?.initial==='production'&&d.production){
   if(d.productionCircles&&d.productionCircles<d.circles)return 'В режиме «Пром» видно '+n(d.productionCircles)+' из '+n(d.circles)+' кругов. Чтобы увидеть остальные, выберите «Все стенды».'
   return 'Карта откроется в режиме «Пром». Для просмотра всех окружений выберите «Все стенды».'
@@ -1392,17 +1423,54 @@ function issueAdvice(d,old){
  }
  return nextStep(d).join(' ')
 }
+function reviewFields(items=[],total=0){
+ const section=$('fieldReview'),box=$('reviewList')
+ box.replaceChildren()
+ section.hidden=items.length===0
+ section.open=false
+ $('reviewTitle').textContent='Поля для проверки · '+n(items.length)+(total>items.length?' из '+n(total):'')
+ for(const row of items.sort((a,b)=>Number(b.checked)-Number(a.checked)||Number(b.match)-Number(a.match))){
+  const label=document.createElement('label'),input=document.createElement('input'),text=document.createElement('span'),file=document.createElement('small')
+  input.type='checkbox';input.value=row.id;input.checked=row.checked
+  text.textContent=row.app+' · '+row.field
+  const relative=row.file.replace(/^r(\d+)\//,(_,i)=>(folders[Number(i)-1]?.label||'r'+i)+'/')
+  file.textContent=[row.fp,row.stand,row.ns,relative].filter(Boolean).join(' · ')
+  input.onchange=()=>{previous=null;ready()}
+  text.append(file);label.append(input,text);box.append(label)
+ }
+}
+function compareScans(s){
+ const choices=JSON.stringify(currentChoices()),now=s.comparison
+ if(previous&&now&&folders.length>previous.size&&previous.choices===choices){
+  const found=(now.complete||[]).filter(id=>previous.open.has(id)).length
+  if(found){
+   $('comparison').textContent='После добавления папок нашли получателей для ранее незавершённых запросов — '+n(found)+'.'
+   $('comparison').hidden=false
+  }
+ }
+ previous=now?.open?.length?{size:folders.length,open:new Set(now.open),choices}:null
+}
 function result({summary:s,html=[],report,old=false}){
  const hasMap=html.length>0
  const d=diagnose(s)
  const partial=!!(d.templates||d.missingValues||d.missingCharts||d.missingResources||d.revisions||d.failed||d.parseErrors||d.unreadable||d.invalidScope||d.patches)
  if(!old)listRevisions(s.groups||{})
+ if(!old)reviewFields(s.review,s.reviewCount)
+ if(!old)compareScans(s)
  $('help').hidden=true;document.querySelector('.viz').setAttribute('hidden','')
  showCounts(s,d)
  let feedback=''
  if(d.onMap&&!d.preview){
   status(old?'Диагностика отчёта':partial?'Карта неполная':'Карта готова',mapScope(s,d))
   if(partial)feedback=issueAdvice(d,old)
+  else if(!old&&d.subsystems===1&&s.pairs===0){
+   if(d.stopNoPublicationInScope||d.stopNoService)feedback='Откройте сервис на карте, чтобы увидеть адрес запроса и место обрыва. Если получатель в другой ФП, добавьте её папку и постройте карту ещё раз.'
+   else if(d.entryServices&&!d.records)feedback='Нашли адреса входа. Нажмите на сервис, чтобы увидеть их. Для поиска входящих связей добавьте папку отправителя и постройте карту ещё раз.'
+   else if(!d.records&&d.reviewFields)feedback='Нашли возможные адреса в нестандартных полях. Сверьте их с файлами в разделе «Поля для проверки».'
+   else if(!d.records)feedback='В настройках приложений не нашли адресов вызова. Проверьте, что выбрали весь репозиторий с файлами параметров стенда, ConfigMap и манифестами.'
+   else if(d.pending===d.stopInfra&&d.pending)feedback='В этой ФП обнаружены только обращения к инфраструктуре.'
+   else if(d.pending)feedback='Откройте карточку отправителя. В разделе «Запросы без получателя» видно, где остановилась проверка.'
+  }
   else if(s.pairs===0)feedback='Подтверждённых связей нет. Проверьте, есть ли в выбранных папках и клиенты, и получатели на одном стенде.'
   else if(d.pending)feedback='Не удалось проследить часть запросов до получателя. Незавершённых путей — '+n(d.pending)+'.'
   else if(s.issues)feedback='В отчёте есть замечания к конфигурациям. Их можно проверить в разделе Issues.'
@@ -1451,7 +1519,7 @@ function listRevisions(groups){
    sel.add(new Option(root+' · '+[label,...parts].join('/'),p))
   }
   if(g.Paths.includes(chosen[id]))sel.value=chosen[id]
-  sel.onchange=ready
+  sel.onchange=()=>{previous=null;reviewFields();ready()}
   row.append(sel);box.append(row)
  }
 }
@@ -1464,7 +1532,7 @@ $('oldReport').onchange=e=>{
  if(file)startJob(file)
 }
 function startJob(oldReport=null){
- if(loader||loading||!oldReport&&(!moduleBytes||!folders.length))return
+ if(loader||loading||picking||!oldReport&&(!moduleBytes||!folders.length))return
  clearResult()
  const title=oldReport?'Проверяем отчёт':'Строим карту'
  status(title,oldReport?'Читаем файл частями на этом компьютере…':'Запускаем проверенный модуль в браузере…')
@@ -1488,7 +1556,8 @@ function startJob(oldReport=null){
    if(loader===job)fail('Браузер остановил анализ. Проверьте доступную память и разрешение на выполнение Web Workers и WebAssembly у ИБ.')
   }
   job.onmessageerror=()=>{if(loader===job)fail('Браузер не смог передать результат. Попробуйте выбрать меньший объём данных.')}
-  job.postMessage(oldReport?{oldReport}:{bytes:moduleBytes,folders,profile,choices:currentChoices(),name:$('name').value.trim()})
+  const reviewed=[...document.querySelectorAll('#reviewList input:checked')].map(x=>x.value).sort()
+  job.postMessage(oldReport?{oldReport}:{bytes:moduleBytes,folders,profile,reviewed,choices:currentChoices(),name:$('name').value.trim()})
  }catch{fail('Проверьте, разрешён ли запуск локального приложения и Web Workers. При ограничениях обратитесь к ИБ.')}
 }
 window.addEventListener('pagehide',e=>{if(!e.persisted){clearWorker();clearResult()}})
