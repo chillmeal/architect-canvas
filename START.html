@@ -77,7 +77,7 @@ footer details{font-size:13px;width:min(620px,100%)}
 footer p{margin:8px 0;overflow-wrap:anywhere}
 #checksum{font-size:12px}
 .links{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:17px}
-#counts,#detailCounts,#standNames{display:grid;gap:5px;font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+#counts,#detailCounts,#standNames,#routeCounts,#stopCounts,#functionCounts{display:grid;gap:5px;font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
 #counts{border:solid var(--edge);border-width:1px 0;margin:15px 0;padding:11px 0}
 #result .row b{font-weight:600;color:var(--ink);flex:none}
 #standNames .row{display:grid;grid-template-columns:minmax(0,1fr) 33% auto;gap:9px}
@@ -86,7 +86,12 @@ footer p{margin:8px 0;overflow-wrap:anywhere}
 #standNames .bar:after{content:"";width:var(--share);min-width:2px;background:#359a72;border-radius:4px}
 #standNames b{min-width:4.4em;text-align:right}
 #standNames small,#detailCounts small{margin-top:3px}
-#detailPanel{margin:12px 0}
+#detailPanel,#routePanel{margin:12px 0}
+#routePanel[open]{padding-bottom:12px;border-bottom:1px solid var(--edge)}
+#routeCounts,#stopCounts,#functionCounts{font-size:13px}
+#stopCounts:not(:empty),#functionCounts:not(:empty){margin-top:10px}
+#stopCounts strong,#functionCounts strong{font-weight:600;color:var(--ink)}
+#functionCounts .function{font-family:Consolas,monospace;color:var(--ink);overflow-wrap:anywhere}
 #detailPanel[open]{border-block:1px solid var(--edge);padding:10px 0}
 #detailCounts{font-size:13px}
 #detailCounts strong{margin-top:8px;color:var(--ink)}
@@ -132,7 +137,7 @@ progress{width:100%;accent-color:var(--green);margin-top:12px;height:7px}
  </div>
  <div class="actions"><button class="primary" id="scan" disabled>Построить карту<svg viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button><button class="quiet" id="reset">Сбросить</button><button id="cancel" hidden>Отменить</button></div>
  <label id="reportPicker" class="file">Проверить прежний report.json<input id="oldReport" type="file" accept=".json,application/json"></label>
- <small>Для большого отчёта достаточно выбрать файл. Модуль анализа не нужен.</small>
+ <small>Здесь можно посмотреть прежние результаты без модуля. Для повторного анализа нажмите «Построить карту».</small>
 </section>
 <aside id="outcome">
  <svg class="viz" viewBox="0 0 310 137" aria-hidden="true">
@@ -151,10 +156,11 @@ progress{width:100%;accent-color:var(--green);margin-top:12px;height:7px}
  </div>
  <div id="result" hidden>
   <div id="counts"></div>
+  <details id="routePanel" hidden><summary id="routeTitle"></summary><div id="routeCounts"></div><div id="stopCounts"></div></details>
   <details id="standPanel" hidden><summary id="standTitle"></summary><div id="standNames"></div></details>
   <p id="feedback" hidden></p>
   <div class="links"><a id="viewMap" target="_blank" rel="noopener" class="primary">Открыть карту</a><a id="saveMap" download="map.html">Сохранить карту HTML</a><a id="saveReport" download="report.json">Скачать отчёт JSON</a></div>
-  <details id="detailPanel" hidden><summary>Что удалось разобрать</summary><div id="detailCounts"></div></details>
+  <details id="detailPanel" hidden><summary>Что удалось разобрать</summary><div id="functionCounts"></div><div id="detailCounts"></div></details>
   <div id="support" hidden>
    <button id="copySummary" aria-describedby="copyState"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4q0-1-1-1H5q-2 0-2 2v10q0 1 2 1"/></svg>Скопировать сводку</button>
    <textarea id="supportSummary" aria-label="Сводка для поддержки" rows="4" readonly hidden></textarea>
@@ -164,7 +170,7 @@ progress{width:100%;accent-color:var(--green);margin-top:12px;height:7px}
  </div>
 </aside>
 </div>
-<footer><details><summary>О модуле и обработке данных</summary><p>Используется исполняемый модуль WebAssembly, собранный из исходников Go. Запускайте его только с разрешения вашей организации. Перед анализом проверяется совпадение файла с контрольной суммой комплекта.</p><p>SHA-256 <code id="checksum">a15ff625a66c1098d57457335e3c8b334d780fad976b1d6f07e5b99af1abde17</code></p><p>Выходные файлы могут содержать внутренние имена, адреса и ссылки на источники. Храните их в рабочем контуре.</p></details><span>Локальный анализ · GitOps</span></footer>
+<footer><details><summary>О модуле и обработке данных</summary><p>Используется исполняемый модуль WebAssembly, собранный из исходников Go. Запускайте его только с разрешения вашей организации. Перед анализом проверяется совпадение файла с контрольной суммой комплекта.</p><p>SHA-256 <code id="checksum">1bf0a7d9f9456386c2a220b1d45aa8c83ffb4cf59a5d0f91f5a8afd3d304a30e</code></p><p>Выходные файлы могут содержать внутренние имена, адреса и ссылки на источники. Храните их в рабочем контуре.</p></details><span>Локальный анализ · GitOps</span></footer>
 </main>
 <script type="text/plain" id="runtime">// Copyright 2018 The Go Authors. All rights reserved.
 // Use of this source code is governed by a BSD-style
@@ -836,14 +842,22 @@ function reportSummary(file,stage){
  const reader=new FileReaderSync(), decoder=new TextDecoder('utf-8',{fatal:true})
  const m=Object.create(null),issues=Object.create(null),inv=Object.create(null),diag=Object.create(null)
  const template_errors=Object.create(null),values_errors=Object.create(null),categories=Object.create(null)
- const sections={issues,inventory:inv,discovery:diag,template_errors,values_errors,categories}
- const fixed=new Set('files objects charts kustomizations helm_declarations services pairs instances outgoing gaps'.split(' '))
+ const stops=Object.create(null),functionGroups=Object.create(null)
+ const sections={issues,inventory:inv,discovery:diag,template_errors,values_errors,categories,stops,function_groups:functionGroups}
+ const fixed=new Set('files objects charts kustomizations helm_declarations services pairs instances outgoing gaps recovered_documents'.split(' '))
  const nodeFields=new Set(['Stand','Name','FP','ID']),nodes=nodeOverview()
  const templateFields=new Set('syntax function helper missingKey missingLayer required type context limit other'.split(' '))
+ const functionFields=new Set('lookup random time security environment files other'.split(' '))
+ const routeFields=new Set('RESOLVED ROUTED_SET AMBIGUOUS PARTIAL UNRESOLVED'.split(' '))
+ // Ignore arbitrary issue names and user-defined template functions in imported reports.
+ const stopFields=new Set(('PROTOCOL_MISMATCH AUTHORITY_MISMATCH INVALID_ENDPOINT INVALID_PORT UNSUPPORTED_MATCH PORT_MISMATCH PORT_REQUIRED TARGET_PORT '+
+  'NO_SERVICE NO_SERVICE_OWNER NO_GATEWAY_RULE NO_PUBLICATION_IN_SCOPE STAND_MISMATCH PATH_REQUIRED NO_PATH MULTIPLE_BACKENDS MULTIPLE_OWNERS '+
+  'OBJECT_CONFLICT UNKNOWN_CONDITION MISSING_VALUES INFRA CYCLE LIMIT_REACHED INCOMPLETE_SET INVALID_WEIGHTS AMBIGUOUS_CONTAINER CONFIG_CONFLICT '+
+  'MISSING_CONFIG UNKNOWN_MOUNT MISSING_CONFIG_KEY MOUNT_CONFLICT CONFIG_CYCLE CONFIG_PARSE UNSUPPORTED_LOCATION UNKNOWN_PROFILE').split(' '))
  const allowedIssues=new Set('MISSING_CHART MISSING_VALUES MISSING_RESOURCE MISSING_FILE MISSING_LIBRARY UNREADABLE_OR_LIMIT READ_FAILED REVISION_CONFLICT UNKNOWN_TEMPLATE TEMPLATE_PARSE LIMIT_REACHED DUPLICATE_KEY YAML_INVALID YAML_EXPECTED_OBJECT YAML_COMPLEX_KEY YAML_ALIAS_CYCLE YAML_LIMIT YAML_SCALAR YAML_MERGE UNSUPPORTED_PATCH INVALID_SCOPE'.split(' '))
  const allowedDiag=new Set('selected readable yaml charts builds entries releases failed objects services workloads values missingCharts missingValues missingResources revisions parseErrors templates unreadable excluded candidates isolated patches invalidScope'.split(' '))
  const stack=[]
- let schema=false,done=false,entries=0,quoted=false,escape=false,unicode=0,token='',atom='',capture=false,hasMetrics=false,hasNodes=false
+ let schema=false,version='',done=false,entries=0,quoted=false,escape=false,unicode=0,token='',atom='',capture=false,hasMetrics=false,hasNodes=false
  const bad=()=>{throw Error('Invalid report')}
  function consume(kind,value){
   const p=stack.at(-1)
@@ -896,6 +910,7 @@ function reportSummary(file,stage){
   }
   if(p.name==='node'&&kind==='text'&&nodeFields.has(key))p.fields[key]=value
   if(p.name==='root'&&key==='Schema')schema=kind==='text'&&value==='archmap/2'
+  if(p.name==='root'&&key==='Version'&&kind==='text'&&/^2\.\d{1,3}\.\d{1,3}$/.test(value))version=value
   if(p.name==='entries'&&kind==='text')entries++
   if(kind!=='atom'||!Number.isSafeInteger(value)||value<0)return
   if(p.name==='metrics'&&fixed.has(key))m[key]=value
@@ -904,7 +919,9 @@ function reportSummary(file,stage){
   if(p.name==='discovery'&&allowedDiag.has(key))diag[key]=value
   if(p.name==='template_errors'&&templateFields.has(key))template_errors[key]=value
   if(p.name==='values_errors'&&(key==='file'||key==='substitution'))values_errors[key]=value
-  if(p.name==='categories'&&['AMBIGUOUS','PARTIAL','UNRESOLVED'].includes(key))categories[key]=value
+  if(p.name==='categories'&&routeFields.has(key))categories[key]=value
+  if(p.name==='stops'&&stopFields.has(key))stops[key]=value
+  if(p.name==='function_groups'&&functionFields.has(key))functionGroups[key]=value
  }
  const finishAtom=()=>{
   if(!/^(null|false|true|-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?)$/.test(atom))bad()
@@ -935,7 +952,7 @@ function reportSummary(file,stage){
    if(c==='"'){
     quoted=true;token=''
     const p=stack.at(-1)
-    capture=!!p?.name && p.obj && (p.state==='start'||p.state==='key'||(p.name==='root'&&p.key==='Schema')||(p.name==='node'&&nodeFields.has(p.key)))
+    capture=!!p?.name && p.obj && (p.state==='start'||p.state==='key'||(p.name==='root'&&(p.key==='Schema'||p.key==='Version'))||(p.name==='node'&&nodeFields.has(p.key)))
    }else if('{}[]:,'.includes(c))consume(c)
    else atom=c
   }
@@ -948,9 +965,9 @@ function reportSummary(file,stage){
   missingResources:sum('MISSING_RESOURCE','MISSING_FILE','MISSING_LIBRARY'),unreadable:sum('UNREADABLE_OR_LIMIT','READ_FAILED'),
   patches:issues.UNSUPPORTED_PATCH,invalidScope:issues.INVALID_SCOPE,revisions:issues.REVISION_CONFLICT,
   parseErrors:sum(...Array.from(allowedIssues).filter(k=>k.startsWith('YAML_')||k==='DUPLICATE_KEY')),...diag}
- const overview={...nodes.get(m),template_errors,values_errors}
- const pending=Object.values(categories).reduce((n,v)=>n+v,0)
- return {files:m.files,services:m.services,pairs:m.pairs,records:m.outgoing,gaps:m.gaps,pending,diagnostics,overview,stands:[],old:true}
+ const overview={...nodes.get(m),template_errors,values_errors,categories,stops,functionGroups,recoveredDocuments:m.recovered_documents}
+ const pending=['AMBIGUOUS','PARTIAL','UNRESOLVED'].reduce((n,k)=>n+(categories[k]||0),0)
+ return {version,files:m.files,services:m.services,pairs:m.pairs,records:m.outgoing,gaps:m.gaps,pending,diagnostics,overview,stands:[],old:true}
 }
 </script>
 <script>'use strict'
@@ -981,8 +998,8 @@ function clearResult(){
   a.removeAttribute('href')
  }
  $('result').hidden=true
- for(const id of ['standNames','detailCounts','counts'])$(id).replaceChildren()
- $('standPanel').hidden=$('detailPanel').hidden=true
+ for(const id of ['standNames','detailCounts','counts','routeCounts','stopCounts','functionCounts'])$(id).replaceChildren()
+ $('standPanel').hidden=$('detailPanel').hidden=$('routePanel').hidden=true
  $('support').hidden=$('supportSummary').hidden=true
  $('supportSummary').value=$('copyState').textContent=''
  $('help').hidden=false
@@ -1016,13 +1033,13 @@ $('engine').onchange=async e=>{
  loading=true
  clearEngine('Проверяем SHA-256…')
  try{
-  if(file.size!==8795857)throw Error('size')
+  if(file.size!==9306775)throw Error('size')
   const bytes=await file.arrayBuffer()
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('')
   if(attempt!==key)return
   if(hash!==$('checksum').textContent.trim())throw Error('hash')
   moduleBytes=bytes
-  $('engineState').textContent='Версия 2.0.2 · Контрольная сумма совпала'
+  $('engineState').textContent='Версия 2.0.3 · Контрольная сумма совпала'
   $('engineState').className='ok'
  }catch{
   if(attempt!==key)return
@@ -1104,6 +1121,29 @@ const templateLabels={
  missingLayer:'Не хватает слоя параметров',required:'Обязательное значение',type:'Неверный тип данных',
  context:'Контекст шаблона',limit:'Ограничение вычислений',other:'Прочие ошибки шаблонов'
 }
+const functionLabels={
+ lookup:'Обращение к кластеру',random:'Случайные значения',time:'Дата и время',security:'Ключи и сертификаты',
+ environment:'Параметры окружения',files:'Работа с файлами',other:'Другие функции'
+}
+const routeFields={RESOLVED:'resolved',ROUTED_SET:'routedSet',PARTIAL:'partial',AMBIGUOUS:'ambiguous',UNRESOLVED:'unresolved'}
+// The only reason names that can become clipboard fields. Imported keys are never copied.
+const stopLabels={
+ NO_PUBLICATION_IN_SCOPE:'Нет правила входа для адреса',STAND_MISMATCH:'Адрес найден на другом стенде или кластере',
+ NO_GATEWAY_RULE:'Нет подходящего правила шлюза',NO_PATH:'Путь запроса не подошёл',PATH_REQUIRED:'Неизвестен путь запроса',
+ PROTOCOL_MISMATCH:'Не совпал протокол',AUTHORITY_MISMATCH:'Изменилось имя хоста',UNSUPPORTED_MATCH:'Правило зависит от контроллера',
+ UNKNOWN_CONDITION:'Не хватило данных о запросе',NO_SERVICE:'Не найден объект Service',NO_SERVICE_OWNER:'У Service не найден получатель',
+ PORT_MISMATCH:'Не совпал порт',PORT_REQUIRED:'Не указан порт',TARGET_PORT:'Не найден порт контейнера',
+ INVALID_ENDPOINT:'Не удалось прочитать адрес',INVALID_PORT:'Некорректный порт',MISSING_VALUES:'Не подставлено значение адреса',
+ MULTIPLE_BACKENDS:'Подходят разные назначения',MULTIPLE_OWNERS:'Service ведёт к разным приложениям',
+ OBJECT_CONFLICT:'Противоречащие описания объекта',INCOMPLETE_SET:'Подтверждены не все ветви',INVALID_WEIGHTS:'Не совпала сумма весов',
+ CYCLE:'Зацикленный маршрут',LIMIT_REACHED:'Превышен предел обработки',INFRA:'Обращение к инфраструктуре',
+ AMBIGUOUS_CONTAINER:'Не определён основной контейнер',CONFIG_CONFLICT:'Параметры противоречат друг другу',
+ MISSING_CONFIG:'Не найдены настройки',MISSING_CONFIG_KEY:'Не найден ключ настроек',CONFIG_PARSE:'Не удалось разобрать настройки',
+ UNKNOWN_MOUNT:'Не установлен путь к файлу',MOUNT_CONFLICT:'Конфликт подключённых файлов',CONFIG_CYCLE:'Цикл в настройках',
+ UNSUPPORTED_LOCATION:'Неизвестный источник настроек',UNKNOWN_PROFILE:'Не удалось определить профиль'
+}
+const fnField=k=>'fn'+k[0].toUpperCase()+k.slice(1)
+const stopField=k=>'stop'+k.split('_').map(part=>part[0]+part.slice(1).toLowerCase()).join('')
 const tplField=k=>'tpl'+k[0].toUpperCase()+k.slice(1)
 const count=value=>Number.isSafeInteger(value)&&value>0?value:0
 function diagnose(s){
@@ -1113,6 +1153,7 @@ function diagnose(s){
  d.selected ||= roots.reduce((sum,folder)=>sum+folder.files.length,0)
  d.folders=roots.length
  d.files=count(s.files)
+ d.saved=Number(s.old===true)
  d.onMap=count(s.services)
  d.preview=Number(s.diagnostics?.preview===true)
  const o=s.overview||{},dist=o.distribution||[]
@@ -1131,6 +1172,11 @@ function diagnose(s){
  d.records=count(s.records)
  d.pairs=count(s.pairs)
  d.pending=count(s.pending)
+ d.recovered=count(o.recoveredDocuments)
+ for(const [key,field] of Object.entries(routeFields))d[field]=count(o.categories?.[key])
+ for(const k of Object.keys(stopLabels))d[stopField(k)]=count(o.stops?.[k])
+ d.stopOther=count(d.pending-Object.keys(stopLabels).reduce((total,k)=>total+d[stopField(k)],0))
+ for(const k of Object.keys(functionLabels))d[fnField(k)]=count(o.functionGroups?.[k])
  d.valuesFile=count(o.values_errors?.file)
  d.valuesSubstitution=count(o.values_errors?.substitution)
  for(const k of Object.keys(templateLabels))d[tplField(k)]=count(o.template_errors?.[k])
@@ -1147,10 +1193,11 @@ function diagnose(s){
   if(start&&engine)d.launchers++
  }
  // Only fixed labels and integer counts are allowed in this summary.
- const fields=['folders','selected','files','onMap',...diagnosticFields.slice(1),'archives','launchers','preview']
- if(d.onMap&&!d.preview)fields.push('uniqueNames','instances','subsystems','stands','largestStand','smallestStand','production','circles','productionCircles','startCircles','records','pairs','pending','affectedFiles','topRepeats')
- if(!d.preview)fields.push('valuesFile','valuesSubstitution',...Object.keys(templateLabels).map(tplField))
- $('supportSummary').value=fields.filter(k=>d[k]||['files','onMap'].includes(k)||!s.old&&['folders','selected'].includes(k)||k==='pairs'&&s.pairs!=null).map(k=>k+'='+count(d[k])).join(' ')
+ const fields=['saved','folders','selected','files','onMap',...diagnosticFields.slice(1),'archives','launchers','preview','recovered']
+ if(d.onMap&&!d.preview)fields.push('uniqueNames','instances','subsystems','stands','largestStand','smallestStand','production','circles','productionCircles','startCircles','records','pairs','pending',
+  ...Object.values(routeFields),...Object.keys(stopLabels).map(stopField),'stopOther','affectedFiles','topRepeats')
+ if(!d.preview)fields.push('valuesFile','valuesSubstitution',...Object.keys(templateLabels).map(tplField),...Object.keys(functionLabels).map(fnField))
+ $('supportSummary').value=fields.filter(k=>d[k]||['files','onMap'].includes(k)||!s.old&&['folders','selected'].includes(k)||k==='pairs'&&s.pairs!=null||k==='resolved'&&d.records&&o.categories?.RESOLVED===0).map(k=>k+'='+count(d[k])).join(' ')
  $('copyState').textContent='В сводке только числа с подписями, без имён, путей и содержимого файлов.'
  $('support').hidden=false
  return d
@@ -1197,6 +1244,9 @@ function nextStep(d){
 }
 function showRows(box,lines){
  box.replaceChildren()
+ appendRows(box,lines)
+}
+function appendRows(box,lines){
  for(const [label,value,warn] of lines){
   if(value==null)continue
   const row=document.createElement('div'),number=document.createElement('b')
@@ -1211,13 +1261,61 @@ function explain(box,text){
  note.textContent=text
  box.append(note)
 }
+function heading(box,text){
+ const label=document.createElement('strong')
+ label.textContent=text
+ box.append(label)
+}
+function showRoutes(s,d){
+ const panel=$('routePanel'),routes=$('routeCounts'),stops=$('stopCounts')
+ routes.replaceChildren()
+ stops.replaceChildren()
+ panel.hidden=!d.records||!!d.preview
+ panel.open=!panel.hidden&&d.pending>0&&(s.old||d.pending*2>d.records)
+ if(panel.hidden)return
+ const complete=d.resolved+d.routedSet
+ const hasTotals=complete+d.pending===d.records
+ $('routeTitle').textContent=hasTotals?'Прослежено до конца · '+n(complete)+' из '+n(d.records):'Запросов в отчёте · '+n(d.records)
+ const lines=[['До одного получателя',d.resolved],['Распределены по весам',d.routedSet],
+  ['Путь прослежен частично',d.partial],['Несколько возможных путей',d.ambiguous],['Не установлен адрес',d.unresolved]]
+ showRows(routes,lines.filter(([,v],i)=>v||i===0&&s.overview?.categories?.RESOLVED===0))
+ explain(routes,'По одной связи могут идти разные запросы. Здесь каждый учтён отдельно.')
+ if(!d.pending)return
+ const causes=Object.entries(stopLabels).map(([key,label])=>[label,d[stopField(key)]]).filter(([,v])=>v).sort((a,b)=>b[1]-a[1])
+ const linesOfStops=causes.slice(0,5)
+ const others=d.stopOther+causes.slice(5).reduce((sum,[,v])=>sum+v,0)
+ if(others)linesOfStops.push(['Другие причины',others])
+ heading(stops,'Почему путь оборвался · '+n(d.pending))
+ appendRows(stops,linesOfStops)
+ if(d.stopInfra)explain(stops,'Для инфраструктурных адресов приложение-получатель может отсутствовать.')
+}
+function showFunctions(s,d){
+ const box=$('functionCounts')
+ box.replaceChildren()
+ const groups=Object.entries(functionLabels).map(([k,label])=>[label,d[fnField(k)]]).filter(([,v])=>v).sort((a,b)=>b[1]-a[1])
+ const names=s.old?[]:(s.overview?.unknownFunctions||[]).slice(0,5)
+ if(!groups.length&&!names.length)return
+ heading(box,'Неподдерживаемые функции Helm')
+ appendRows(box,groups)
+ if(names.length){
+  explain(box,'Самые частые функции. Имена видны только здесь, в сводку попадают числа по группам.')
+  for(const item of names){
+   const line=document.createElement('div'),label=document.createElement('span'),amount=document.createElement('b')
+   line.className='row spread'
+   label.className='function'
+   label.textContent=item.name
+   amount.textContent=n(count(item.count))
+   line.append(label,amount);box.append(line)
+  }
+ }
+}
 function showStands(s,d){
  const panel=$('standPanel'),list=$('standNames')
  const top=(s.overview?.distribution||[]).slice(0,5)
  list.replaceChildren()
  panel.hidden=!top.length||!!d.preview
  if(panel.hidden)return
- panel.open=!!s.old
+ panel.open=!!s.old&&!$('routePanel').open
  $('standTitle').textContent=d.stands>top.length?'Пять крупнейших стендов из '+n(d.stands):'Сервисы по стендам · '+n(d.stands)
  for(const item of top){
   const row=document.createElement('div'),label=document.createElement('span'),bar=document.createElement('i'),amount=document.createElement('b')
@@ -1233,7 +1331,7 @@ function showStands(s,d){
 function showCounts(s,d){
  const scan=[['Всего файлов',d.selected],['Файлов конфигурации',d.files],['Прочитано YAML и JSON',d.yaml],
   ['Чартов Helm',d.charts],['Файлов Kustomize',d.builds],['Корней сборки',d.entries],['Релизов Helm',d.releases],
-  ['Объектов Kubernetes',d.objects],['Путей в отчёте',d.records],['Незавершённых путей',d.pending]]
+  ['Объектов Kubernetes',d.objects],['Частично восстановлено документов',d.recovered],['Путей в отчёте',d.records],['Незавершённых путей',d.pending]]
  const errors=[['Релизов с ошибкой сборки',d.failed],['Ошибок чтения',d.unreadable],['Не найдено чартов',d.missingCharts],
   ['Не найдены ресурсы сборки',d.missingResources],['Конфликтов версий',d.revisions],['Ошибок разбора',d.parseErrors],
   ['Ошибок изменений Kustomize',d.patches],['Ошибок в именах',d.invalidScope],['Ошибок параметров',d.missingValues],
@@ -1243,7 +1341,8 @@ function showCounts(s,d){
  const confirmed=d.onMap&&!d.preview
  const box=$('counts'),detail=$('detailCounts'),panel=$('detailPanel')
  panel.open=false
- panel.hidden=!confirmed
+ showFunctions(s,d)
+ panel.hidden=!confirmed&&!$('functionCounts').childElementCount
  detail.replaceChildren()
  if(confirmed){
   showRows(box,[['Сервисов во всём отчёте',d.onMap],['Кругов на общей карте',d.circles&&d.circles!==d.onMap?d.circles:null],['Уникальных имён с учётом ФП',d.uniqueNames||null],
@@ -1251,9 +1350,7 @@ function showCounts(s,d){
   showRows(detail,extras)
   explain(detail,'Сервисы учитываются по ID. Одно имя может встречаться в нескольких экземплярах. В разных ФП одинаковые имена считаются отдельно. Связи учитываются по парам сервисов.')
   if(d.affectedFiles){
-   const title=document.createElement('strong')
-   title.textContent='Где чаще всего возникают ошибки Helm'
-   detail.append(title)
+   heading(detail,'Где чаще всего возникают ошибки Helm')
    explain(detail,'Файлов с ошибками — '+n(d.affectedFiles)+'. Один шаблон может вызывать ошибку во многих релизах. Эти пути видны только здесь и не входят в сводку.')
    const labels={...templateLabels,file:'Не найден файл параметров',substitution:'Не подставилось значение'}
    for(const item of s.overview.frequent){
@@ -1265,29 +1362,33 @@ function showCounts(s,d){
   }
   if(s.overview?.limited)explain(detail,'Для этого отчёта разбивка по стендам недоступна. Показаны итоговые счётчики.')
  }else showRows(box,[...extras,[d.preview?'Объявлений на карте':'Сервисов',d.onMap]])
+ showRoutes(s,d)
  showStands(s,d)
 }
 function mapScope(s,d){
+ if(s.old)return 'Это данные сохранённого отчёта'+(s.version?' из версии '+s.version:'')+'. '+(moduleBytes&&folders.length?'Для пересчёта нажмите «Построить карту».':'Для пересчёта выберите engine.wasm и папку с репозиториями, затем нажмите «Построить карту».')
  if(!s.old&&s.overview?.initial==='production'&&d.production){
   if(d.productionCircles&&d.productionCircles<d.circles)return 'В режиме «Пром» видно '+n(d.productionCircles)+' из '+n(d.circles)+' кругов. Чтобы увидеть остальные, выберите «Все стенды».'
   return 'Карта откроется в режиме «Пром». Для просмотра всех окружений выберите «Все стенды».'
  }
  if(d.stands>1){
   const range=d.circles&&d.circles<d.onMap?'Один круг может объединять несколько экземпляров сервиса. ':d.smallestStand&&d.smallestStand!==d.largestStand?'На отдельных стендах от '+n(d.smallestStand)+' до '+n(d.largestStand)+' сервисов. ':''
-  return range+(s.old?'Для общего вида откройте карту и выберите «Все стенды».':'Карта откроется в режиме «Все стенды».')
+  return range+'Карта откроется в режиме «Все стенды».'
  }
- return s.old?'Итоги по всей выборке. На карте число кругов зависит от группировки и выбранного стенда.':'Проверьте знакомый маршрут. Сохраните HTML, чтобы открывать карту без модуля.'
+ return 'Проверьте знакомый маршрут. Сохраните HTML, чтобы открывать карту без модуля.'
 }
 function issueAdvice(d,old){
  if(d.revisions&&!old)return 'Выберите версию ФП в разделе «Укажите репозитории» и нажмите «Построить карту» ещё раз.'
  if(d.templates||d.missingValues){
   const reasons=[]
   if(d.templates)reasons.push('Ошибок в шаблонах Helm — '+n(d.templates)+'.')
+  if(d.tplFunction)reasons.push('Из них связаны с неизвестными функциями — '+n(d.tplFunction)+'.')
   if(d.missingValues)reasons.push('Ошибок при загрузке или подстановке параметров — '+n(d.missingValues)+'.')
-  const steps=d.valuesFile?'Проверьте пути к файлам параметров стенда.':
-   d.tplFunction||d.tplHelper?'Проверьте библиотеки чартов. Если доступны готовые манифесты, их можно проанализировать отдельно.':
+  const steps=d.tplFunction&&d.tplFunction>=d.valuesFile?(old?'':'Если есть готовые манифесты Kubernetes, их можно проанализировать отдельно.'):
+   d.valuesFile?'Проверьте пути к файлам параметров стенда.':
+   d.tplHelper?'Проверьте библиотеки чартов. Если доступны готовые манифесты, их можно проанализировать отдельно.':
    d.missingValues?'Проверьте значения и подстановки в настройках стенда.':'Проверьте библиотеки Helm и настройки стенда.'
-  return reasons.join(' ')+' Часть сервисов и связей могла не попасть на карту. '+steps
+  return [...reasons,'Часть сервисов и связей могла не попасть на карту.',steps].filter(Boolean).join(' ')
  }
  return nextStep(d).join(' ')
 }
@@ -1311,8 +1412,8 @@ function result({summary:s,html=[],report,old=false}){
    status(old?'Диагностика отчёта':'Предварительная карта','На карте показаны возможные сервисы по объявлениям. Подтверждённых маршрутов пока нет.')
    feedback=reason+' '+action
   }else{
-   status(old?'Диагностика отчёта':'Сервисы не найдены',reason,!old)
-   feedback=d.revisions&&!old?issueAdvice(d,old):action
+   status(old?'Диагностика отчёта':'Сервисы не найдены',old?mapScope(s,d):reason,!old)
+   feedback=old?reason:d.revisions?issueAdvice(d,old):action
   }
  }
  $('feedback').hidden=!feedback
