@@ -182,7 +182,7 @@ progress{width:100%;accent-color:var(--green);margin-top:12px;height:7px}
  </div>
 </aside>
 </div>
-<footer><details><summary>О модуле и обработке данных</summary><p>Используется исполняемый модуль WebAssembly, собранный из исходников Go. Запускайте его только с разрешения вашей организации. Перед анализом проверяется совпадение файла с контрольной суммой комплекта.</p><p>SHA-256 <code id="checksum">c1dd095c3a1575b9aba63c9296ded126e8cc0a853033079a9d943abaea3d0776</code></p><p>Выходные файлы могут содержать внутренние имена, адреса и ссылки на источники. Храните их в рабочем контуре.</p></details><span>Локальный анализ · GitOps</span></footer>
+<footer><details><summary>О модуле и обработке данных</summary><p>Используется исполняемый модуль WebAssembly, собранный из исходников Go. Запускайте его только с разрешения вашей организации. Перед анализом проверяется совпадение файла с контрольной суммой комплекта.</p><p>SHA-256 <code id="checksum">5a22dd2e0437b909a9c0a96dd9e5b70bd44d0cf3ac9af3c80e5bca7413d3ba50</code></p><p>Выходные файлы могут содержать внутренние имена, адреса и ссылки на источники. Храните их в рабочем контуре.</p></details><span>Локальный анализ · GitOps</span></footer>
 </main>
 <script type="text/plain" id="runtime">// Copyright 2018 The Go Authors. All rights reserved.
 // Use of this source code is governed by a BSD-style
@@ -856,14 +856,16 @@ function reportSummary(file,stage){
  const m=Object.create(null),issues=Object.create(null),inv=Object.create(null),diag=Object.create(null)
  const template_errors=Object.create(null),values_errors=Object.create(null),categories=Object.create(null)
  const stops=Object.create(null),functionGroups=Object.create(null)
- const sections={issues,inventory:inv,discovery:diag,template_errors,values_errors,categories,stops,function_groups:functionGroups}
+ const stopChecks=Object.create(null)
+ const checks=new Set('SERVICE_NAMESPACE SERVICE_SCOPE SERVICE_ABSENT NO_SELECTOR NO_WORKLOAD LABELS GATE_SELECTOR GATE_PORT GATE_PROTOCOL GATE_BINDING GATE_HOST GATE_HTTP GATE_PATH'.split(' '))
+ const sections={issues,inventory:inv,discovery:diag,template_errors,values_errors,categories,stops,function_groups:functionGroups,stop_checks:stopChecks}
  const fixed=new Set('files objects charts kustomizations helm_declarations services pairs instances outgoing gaps recovered_documents entrance_services entrance_addresses'.split(' '))
  const nodeFields=new Set(['Stand','Name','FP','ID']),nodes=nodeOverview()
  const templateFields=new Set('syntax function helper missingKey missingLayer required type context limit other'.split(' '))
  const functionFields=new Set('lookup random time security environment files other'.split(' '))
  const routeFields=new Set('RESOLVED ROUTED_SET AMBIGUOUS PARTIAL UNRESOLVED'.split(' '))
  // Ignore arbitrary issue names and user-defined template functions in imported reports.
- const stopFields=new Set(('PROTOCOL_MISMATCH AUTHORITY_MISMATCH INVALID_ENDPOINT INVALID_PORT UNSUPPORTED_MATCH PORT_MISMATCH PORT_REQUIRED TARGET_PORT '+
+ const stopFields=new Set(('SUBSET_UNKNOWN SUBSET_NO_OWNER ENTRY_UNSUPPORTED NO_SERVICE_ENTRY PROTOCOL_MISMATCH AUTHORITY_MISMATCH INVALID_ENDPOINT INVALID_PORT UNSUPPORTED_MATCH PORT_MISMATCH PORT_REQUIRED TARGET_PORT '+
   'NO_SERVICE NO_SERVICE_OWNER NO_GATEWAY_RULE NO_PUBLICATION_IN_SCOPE STAND_MISMATCH PATH_REQUIRED NO_PATH MULTIPLE_BACKENDS MULTIPLE_OWNERS '+
   'OBJECT_CONFLICT UNKNOWN_CONDITION MISSING_VALUES INFRA CYCLE LIMIT_REACHED INCOMPLETE_SET INVALID_WEIGHTS AMBIGUOUS_CONTAINER CONFIG_CONFLICT '+
   'MISSING_CONFIG UNKNOWN_MOUNT MISSING_CONFIG_KEY MOUNT_CONFLICT CONFIG_CYCLE CONFIG_PARSE UNSUPPORTED_LOCATION UNKNOWN_PROFILE').split(' '))
@@ -934,6 +936,7 @@ function reportSummary(file,stage){
   if(p.name==='values_errors'&&(key==='file'||key==='substitution'))values_errors[key]=value
   if(p.name==='categories'&&routeFields.has(key))categories[key]=value
   if(p.name==='stops'&&stopFields.has(key))stops[key]=value
+  if(p.name==='stop_checks'&&checks.has(key))stopChecks[key]=value
   if(p.name==='function_groups'&&functionFields.has(key))functionGroups[key]=value
  }
  const finishAtom=()=>{
@@ -979,6 +982,7 @@ function reportSummary(file,stage){
   patches:issues.UNSUPPORTED_PATCH,invalidScope:issues.INVALID_SCOPE,revisions:issues.REVISION_CONFLICT,
   parseErrors:sum(...Array.from(allowedIssues).filter(k=>k.startsWith('YAML_')||k==='DUPLICATE_KEY')),...diag}
  const overview={...nodes.get(m),template_errors,values_errors,categories,stops,functionGroups,recoveredDocuments:m.recovered_documents,entranceServices:m.entrance_services,entranceAddresses:m.entrance_addresses}
+ overview.stopChecks=stopChecks
  const pending=['AMBIGUOUS','PARTIAL','UNRESOLVED'].reduce((n,k)=>n+(categories[k]||0),0)
  return {version,files:m.files,services:m.services,pairs:m.pairs,records:m.outgoing,gaps:m.gaps,pending,diagnostics,overview,stands:[],old:true}
 }
@@ -1051,13 +1055,13 @@ $('engine').onchange=async e=>{
  loading=true
  clearEngine('Проверяем SHA-256…')
  try{
-  if(file.size!==9421405)throw Error('size')
+  if(file.size!==9608805)throw Error('size')
   const bytes=await file.arrayBuffer()
   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('')
   if(attempt!==key)return
   if(hash!==$('checksum').textContent.trim())throw Error('hash')
   moduleBytes=bytes
-  $('engineState').textContent='Версия 2.0.4 · Контрольная сумма совпала'
+  $('engineState').textContent='Версия 2.0.5 · Контрольная сумма совпала'
   $('engineState').className='ok'
  }catch{
   if(attempt!==key)return
@@ -1152,7 +1156,14 @@ const functionLabels={
 }
 const routeFields={RESOLVED:'resolved',ROUTED_SET:'routedSet',PARTIAL:'partial',AMBIGUOUS:'ambiguous',UNRESOLVED:'unresolved'}
 // The only reason names that can become clipboard fields. Imported keys are never copied.
+const checkLabels={
+ SERVICE_NAMESPACE:'Service найден только в другом namespace',SERVICE_SCOPE:'Service найден в другом окружении',SERVICE_ABSENT:'Имя Service отсутствует во всей сборке',
+ NO_SELECTOR:'У Service нет селектора',NO_WORKLOAD:'В namespace нет приложений',LABELS:'Селектор Service не совпал с метками Pod',
+ GATE_SELECTOR:'Не совпал селектор Gateway',GATE_PORT:'Нет слушателя на порту шлюза',GATE_PROTOCOL:'Не подтверждён протокол или TLS',
+ GATE_BINDING:'Нет привязки VirtualService к шлюзу',GATE_HOST:'Не совпали хосты шлюза и VirtualService',GATE_HTTP:'Нет правила HTTP для порта шлюза',GATE_PATH:'Не подошёл путь в VirtualService'
+}
 const stopLabels={
+ SUBSET_UNKNOWN:'Не удалось проверить subset в DestinationRule',SUBSET_NO_OWNER:'Нет приложения с метками subset',NO_SERVICE_ENTRY:'Нет доступного ServiceEntry',ENTRY_UNSUPPORTED:'Не удалось проверить назначение ServiceEntry',
  NO_PUBLICATION_IN_SCOPE:'Нет правила входа для адреса',STAND_MISMATCH:'Адрес найден на другом стенде или кластере',
  NO_GATEWAY_RULE:'Нет подходящего правила шлюза',NO_PATH:'Путь запроса не подошёл',PATH_REQUIRED:'Неизвестен путь запроса',
  PROTOCOL_MISMATCH:'Не совпал протокол',AUTHORITY_MISMATCH:'Изменилось имя хоста',UNSUPPORTED_MATCH:'Правило зависит от контроллера',
@@ -1204,6 +1215,7 @@ function diagnose(s){
  d.recovered=count(o.recoveredDocuments)
  for(const [key,field] of Object.entries(routeFields))d[field]=count(o.categories?.[key])
  for(const k of Object.keys(stopLabels))d[stopField(k)]=count(o.stops?.[k])
+ for(const k of Object.keys(checkLabels))d[stopField(k)]=count(o.stopChecks?.[k])
  d.stopOther=count(d.pending-Object.keys(stopLabels).reduce((total,k)=>total+d[stopField(k)],0))
  for(const k of Object.keys(functionLabels))d[fnField(k)]=count(o.functionGroups?.[k])
  d.valuesFile=count(o.values_errors?.file)
@@ -1224,7 +1236,7 @@ function diagnose(s){
  // Only fixed labels and integer counts are allowed in this summary.
  const fields=['saved','folders','selected','files','onMap',...diagnosticFields.slice(1),'archives','launchers','preview','recovered']
  if(d.onMap&&!d.preview)fields.push('uniqueNames','instances','subsystems','stands','largestStand','smallestStand','production','circles','productionCircles','startCircles','records','pairs','pending',
-  ...Object.values(routeFields),...Object.keys(stopLabels).map(stopField),'stopOther','affectedFiles','topRepeats','entryServices','entryAddresses','reviewFields','reviewed')
+  ...Object.values(routeFields),...Object.keys(stopLabels).map(stopField),...Object.keys(checkLabels).map(stopField),'stopOther','affectedFiles','topRepeats','entryServices','entryAddresses','reviewFields','reviewed')
  if(!d.preview)fields.push('valuesFile','valuesSubstitution',...Object.keys(templateLabels).map(tplField),...Object.keys(functionLabels).map(fnField))
  $('supportSummary').value=fields.filter(k=>d[k]||['files','onMap'].includes(k)||!s.old&&['folders','selected'].includes(k)||k==='pairs'&&s.pairs!=null||k==='resolved'&&d.records&&o.categories?.RESOLVED===0).map(k=>k+'='+count(d[k])).join(' ')
  $('copyState').textContent='В сводке только числа с подписями, без имён, путей и содержимого файлов.'
@@ -1300,23 +1312,30 @@ function showRoutes(s,d){
  routes.replaceChildren()
  stops.replaceChildren()
  panel.hidden=!d.records||!!d.preview
- panel.open=!panel.hidden&&d.pending>0&&(s.old||d.records>3&&d.pending*2>d.records)
+ const infra=Math.min(d.pending,d.stopInfra,d.partial)
+ const lost=d.pending-infra
+ panel.open=!panel.hidden&&lost>0&&(s.old||d.records>3&&lost*2>d.records-infra)
  if(panel.hidden)return
  const complete=d.resolved+d.routedSet
  const hasTotals=complete+d.pending===d.records
- $('routeTitle').textContent=hasTotals?'Прослежено до конца · '+n(complete)+' из '+n(d.records):'Запросов в отчёте · '+n(d.records)
+ $('routeTitle').textContent=hasTotals?(d.records===infra?'Только инфраструктура · '+n(infra):'Прослежено до конца · '+n(complete)+' из '+n(d.records-infra)):'Запросов в отчёте · '+n(d.records)
  const lines=[['До одного получателя',d.resolved],['Распределены по весам',d.routedSet],
-  ['Путь прослежен частично',d.partial],['Несколько возможных путей',d.ambiguous],['Не установлен адрес',d.unresolved]]
+  ['Путь прослежен частично',d.partial-infra],['Несколько возможных путей',d.ambiguous],['Не установлен адрес',d.unresolved],['Отдельно · инфраструктура',infra]]
  showRows(routes,lines.filter(([,v],i)=>v||i===0&&s.overview?.categories?.RESOLVED===0))
- explain(routes,'По одной связи могут идти разные запросы. Здесь каждый учтён отдельно.')
- if(!d.pending)return
- const causes=Object.entries(stopLabels).map(([key,label])=>[label,d[stopField(key)]]).filter(([,v])=>v).sort((a,b)=>b[1]-a[1])
+ explain(routes,'По одной связи могут идти разные запросы. Здесь каждый учтён отдельно.'+(infra?' Всего записей — '+n(d.records)+'. Адреса инфраструктуры исключены из расчёта.':''))
+ if(!lost)return
+ const causes=Object.entries(stopLabels).map(([key,label])=>[label,d[stopField(key)]-(key==='INFRA'?infra:0)]).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1])
  const linesOfStops=causes.slice(0,5)
  const others=d.stopOther+causes.slice(5).reduce((sum,[,v])=>sum+v,0)
  if(others)linesOfStops.push(['Другие причины',others])
- heading(stops,'Почему путь оборвался · '+n(d.pending))
+ heading(stops,'Почему путь оборвался · '+n(lost))
  appendRows(stops,linesOfStops)
- if(d.stopInfra)explain(stops,'Для инфраструктурных адресов приложение-получатель может отсутствовать.')
+ const details=Object.entries(checkLabels).map(([k,label])=>[label,d[stopField(k)]]).filter(([,v])=>v).sort((a,b)=>b[1]-a[1])
+ if(details.length){
+  heading(stops,'Где остановилась проверка Service и шлюзов')
+  appendRows(stops,details.slice(0,4))
+  explain(stops,'Показаны самые частые случаи из причин выше. Для отдельного запроса нажмите на предупреждение на карте.')
+ }
 }
 function showFunctions(s,d){
  const box=$('functionCounts')
@@ -1360,7 +1379,7 @@ function showStands(s,d){
 function showCounts(s,d){
  const scan=[['Всего файлов',d.selected],['Файлов конфигурации',d.files],['Прочитано YAML и JSON',d.yaml],
   ['Чартов Helm',d.charts],['Файлов Kustomize',d.builds],['Корней сборки',d.entries],['Релизов Helm',d.releases],
-  ['Объектов Kubernetes',d.objects],['Частично восстановлено документов',d.recovered],['Путей в отчёте',d.records],['Незавершённых путей',d.pending]]
+  ['Объектов Kubernetes',d.objects],['Частично восстановлено документов',d.recovered],['Записей в отчёте',d.records],['Из них инфраструктура',d.stopInfra],['Незавершённых путей',d.pending-Math.min(d.pending,d.stopInfra,d.partial)]]
  const errors=[['Релизов с ошибкой сборки',d.failed],['Ошибок чтения',d.unreadable],['Не найдено чартов',d.missingCharts],
   ['Не найдены ресурсы сборки',d.missingResources],['Конфликтов версий',d.revisions],['Ошибок разбора',d.parseErrors],
   ['Ошибок изменений Kustomize',d.patches],['Ошибок в именах',d.invalidScope],['Ошибок параметров',d.missingValues],
@@ -1375,7 +1394,7 @@ function showCounts(s,d){
  detail.replaceChildren()
  if(confirmed){
   showRows(box,[['Сервисов во всём отчёте',d.onMap],['Кругов на общей карте',d.circles&&d.circles!==d.onMap?d.circles:null],['Уникальных имён с учётом ФП',d.uniqueNames&&d.uniqueNames!==d.onMap?d.uniqueNames:null],
-   ['Экземпляров',d.instances&&d.instances!==d.onMap?d.instances:null],['Подсистем',d.subsystems>1?d.subsystems:null],['Сервисов с адресом входа',d.entryServices||null],['Подтверждённых связей',s.pairs]])
+   ['Экземпляров',d.instances&&d.instances!==d.onMap?d.instances:null],['Подсистем',d.subsystems>1?d.subsystems:null],['Сервисов с адресом входа',d.entryServices||null],['Связей между парами сервисов',s.pairs]])
   if(s.overview?.entranceLimited)explain(box,'Список адресов входа ограничен из-за объёма правил. Проверка запросов выполнена отдельно.')
   showRows(detail,extras)
   explain(detail,'Сервисы учитываются по ID. Одно имя может встречаться в нескольких экземплярах. В разных ФП одинаковые имена считаются отдельно. Связи учитываются по парам сервисов.')
@@ -1471,8 +1490,9 @@ function result({summary:s,html=[],report,old=false}){
    else if(d.pending===d.stopInfra&&d.pending)feedback='В этой ФП обнаружены только обращения к инфраструктуре.'
    else if(d.pending)feedback='Откройте карточку отправителя. В разделе «Запросы без получателя» видно, где остановилась проверка.'
   }
+  else if(d.records===d.stopInfra&&d.records)feedback='Все найденные обращения ведут к инфраструктуре.'
   else if(s.pairs===0)feedback='Подтверждённых связей нет. Проверьте, есть ли в выбранных папках и клиенты, и получатели на одном стенде.'
-  else if(d.pending)feedback='Не удалось проследить часть запросов до получателя. Незавершённых путей — '+n(d.pending)+'.'
+  else if(d.pending>d.stopInfra)feedback='Не удалось проследить часть запросов до получателя. Незавершённых путей — '+n(d.pending-d.stopInfra)+'.'
   else if(s.issues)feedback='В отчёте есть замечания к конфигурациям. Их можно проверить в разделе Issues.'
  }else{
   const [reason,action]=nextStep(d)
